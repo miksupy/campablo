@@ -1,0 +1,339 @@
+#include "../core/bot.h"
+#include "../core/game.h"
+#include <gtest/gtest.h>
+
+using namespace Camp;
+
+namespace
+{
+    const std::vector<HeroId> PARTY = {HeroId::FireStarter, HeroId::Navigator, HeroId::Cook};
+
+    /// A camp with nothing hostile around and steady weather
+    struct Quiet : Game
+    {
+        explicit Quiet(const std::vector<HeroId>& party = PARTY) : Game(7, party)
+        {
+            enemies.clear();
+            map->spots.clear(); // opening a cooler would stop the clock
+            setRain(false, 1000);
+            events.clear();
+        }
+        void run(float seconds)
+        {
+            for (int32_t i = 0; i < int32_t(seconds / DT); i++)
+                step();
+        }
+        bool saw(EventType type) const
+        {
+            for (const auto& e : events)
+                if (e.type == type)
+                    return true;
+            return false;
+        }
+        void sendAway()
+        {
+            for (auto& h : heroes)
+                h.pos = h.anchor = Vec::centreOf(map->clearings.back());
+        }
+    };
+}
+
+TEST(Map, everySpotCanBeReachedInEveryBiome)
+{
+    for (uint32_t seed = 0; seed < 60; seed++)
+    {
+        Random::RngMersenneTwister rng(seed);
+        Map map(rng, BiomeId(seed % uint32_t(BiomeId::Count)), 1 + int32_t(seed % 5));
+        EXPECT_TRUE(map.walkable(map.camp));
+        EXPECT_EQ(map.ground(map.krakenPos), Ground::Deep);
+        int32_t food = 0;
+        for (const auto& s : map.spots)
+        {
+            EXPECT_TRUE(map.reachable(s.pos.tile()));
+            food += s.food;
+        }
+        EXPECT_GE(food, 8) << "seed " << seed;
+    }
+}
+
+TEST(Rain, putsOutCampfires)
+{
+    Quiet g;
+    g.sendAway();
+    g.setRain(true, 1000);
+    g.run(5);
+    EXPECT_TRUE(g.fires[0].lit);
+    g.run(6);
+    EXPECT_FALSE(g.fires[0].lit);
+    EXPECT_TRUE(g.saw(EventType::FireOut));
+}
+
+TEST(Rain, onlyTheFireStarterCanRelightInIt)
+{
+    for (bool starter : {false, true})
+    {
+        Quiet g({starter ? HeroId::FireStarter : HeroId::Cook});
+        g.fires[0].lit = false;
+        g.fires[0].heat = 0;
+        g.setRain(true, 1000);
+        g.run(4);
+        EXPECT_EQ(g.saw(EventType::FireLit), starter);
+    }
+}
+
+TEST(Rain, anyoneCanRelightWhenItIsDry)
+{
+    Quiet g({HeroId::Cook});
+    g.fires[0].lit = false;
+    g.run(4);
+    EXPECT_TRUE(g.fires[0].lit);
+}
+
+TEST(Fire, healsOnlyWhileItBurns)
+{
+    Quiet g;
+    g.heroes[2].hp = 20;
+    g.run(2);
+    EXPECT_GT(g.heroes[2].hp, 25);
+
+    Quiet cold({HeroId::Cook});
+    cold.setRain(true, 1000);
+    cold.fires[0].lit = false;
+    cold.heroes[0].hp = 20;
+    cold.run(2);
+    EXPECT_FLOAT_EQ(cold.heroes[0].hp, 20);
+}
+
+TEST(Wet, slowsYouDownAndFireDriesYou)
+{
+    Quiet g;
+    Hero& h = g.heroes[0];
+    float dry = g.heroSpeed(h);
+    h.wet = 1;
+    EXPECT_NEAR(g.heroSpeed(h), dry * 0.55f, 0.01f);
+    g.boons[size_t(BoonId::DrySocks)] = 1;
+    EXPECT_GT(g.heroSpeed(h), dry * 0.75f);
+    g.run(6);
+    EXPECT_FLOAT_EQ(h.wet, 0);
+}
+
+TEST(Wet, rainSoaksYouUnlessYouAreInTheTent)
+{
+    Quiet g;
+    g.setRain(true, 1000);
+    g.fires[0].lit = false;
+    g.heroes[0].pos = g.heroes[0].anchor = g.campPos();
+    g.heroes[1].pos = g.heroes[1].anchor = Vec::centreOf(g.map->clearings.back());
+    g.run(5);
+    EXPECT_FLOAT_EQ(g.heroes[0].wet, 0);
+    EXPECT_GT(g.heroes[1].wet, 0.3f);
+}
+
+TEST(Night, strengthensEnemies)
+{
+    Quiet g;
+    Enemy byDay = g.spawn(EnemyId::Bear, g.campPos());
+    g.startNight();
+    Enemy byNight = g.spawn(EnemyId::Bear, g.campPos());
+    EXPECT_FLOAT_EQ(byNight.maxHp, byDay.maxHp * 1.25f);
+    EXPECT_FLOAT_EQ(byNight.damage, byDay.damage * 1.35f);
+    EXPECT_FLOAT_EQ(byNight.speed, byDay.speed * 1.15f);
+}
+
+TEST(Night, fallsWhenTheDayIsOver)
+{
+    Quiet g;
+    g.run(79);
+    EXPECT_EQ(g.phase, Phase::Day);
+    g.run(2);
+    EXPECT_EQ(g.phase, Phase::Night);
+}
+
+TEST(Food, feedsThePartyAtDusk)
+{
+    Quiet g;
+    g.food = 5;
+    g.startNight();
+    EXPECT_EQ(g.food, 2);
+    EXPECT_FALSE(g.hungry);
+
+    Quiet starving;
+    starving.food = 2;
+    starving.startNight();
+    EXPECT_EQ(starving.food, 0);
+    EXPECT_TRUE(starving.hungry);
+}
+
+TEST(Food, buysDefences)
+{
+    Quiet g;
+    Misc::Point spot = g.map->camp + Misc::Point(3, 0);
+    g.food = def(BuildId::Fence).cost;
+    EXPECT_TRUE(g.build(BuildId::Fence, spot));
+    EXPECT_EQ(g.food, 0);
+    EXPECT_FALSE(g.build(BuildId::Fence, g.map->camp + Misc::Point(0, 3)));
+}
+
+TEST(Food, raccoonsStealItAndDropItWhenCaught)
+{
+    Quiet g;
+    g.sendAway();
+    g.startNight();
+    g.food = 10;
+    Enemy& thief = g.spawn(EnemyId::Raccoon, g.campPos() + Vec{1, 1});
+    thief.awake = true;
+    thief.home = Vec::centreOf(g.map->clearings[1]);
+    const int32_t id = thief.id;
+    g.run(1.8f);
+    EXPECT_LT(g.food, 10);
+    const Enemy* e = g.findEnemy(id);
+    ASSERT_TRUE(e);
+    EXPECT_TRUE(e->fleeing);
+    int32_t stolen = e->stolen;
+    EXPECT_GT(stolen, 0);
+    g.damageEnemy(const_cast<Enemy&>(*e), 1000);
+    ASSERT_FALSE(g.pickups.empty());
+    EXPECT_GE(g.pickups[0].food, stolen);
+}
+
+TEST(Ghosts, takeHalfDamageOutsideTheLight)
+{
+    Quiet g;
+    g.sendAway();
+    Enemy lit = g.spawn(EnemyId::GhostPirate, g.fires[0].pos);
+    Enemy dark = g.spawn(EnemyId::GhostPirate, Vec::centreOf(g.map->krakenPos));
+    float hp = lit.hp;
+    g.damageEnemy(lit, 10);
+    g.damageEnemy(dark, 10);
+    EXPECT_FLOAT_EQ(hp - lit.hp, 10);
+    EXPECT_FLOAT_EQ(hp - dark.hp, 5);
+}
+
+TEST(Heroes, everyAbilityDoesItsJob)
+{
+    Quiet g({HeroId::FireStarter, HeroId::Navigator, HeroId::Cook, HeroId::TentPoles, HeroId::Angler, HeroId::Guitarist});
+    Vec aim = g.heroes[0].pos + Vec{2, 0};
+    size_t fires = g.fires.size();
+    EXPECT_TRUE(g.useAbility(0, aim));
+    EXPECT_EQ(g.fires.size(), fires + 1);
+    EXPECT_FALSE(g.useAbility(0, aim)) << "still on cooldown";
+
+    float speed = g.heroSpeed(g.heroes[0]);
+    EXPECT_TRUE(g.useAbility(1, aim));
+    EXPECT_FLOAT_EQ(g.heroSpeed(g.heroes[0]), speed * 1.5f);
+
+    g.heroes[0].hp = 10;
+    int32_t food = g.food;
+    EXPECT_TRUE(g.useAbility(2, aim));
+    EXPECT_FLOAT_EQ(g.heroes[0].hp, 55);
+    EXPECT_EQ(g.food, food - 2);
+
+    EXPECT_TRUE(g.useAbility(3, aim));
+    EXPECT_EQ(g.forts.size(), 1u);
+
+    int32_t bear = g.spawn(EnemyId::Bear, g.heroes[4].pos + Vec{5, 0}).id;
+    EXPECT_TRUE(g.useAbility(4, g.heroes[4].pos + Vec{5, 0}));
+    EXPECT_LT(distance(g.findEnemy(bear)->pos, g.heroes[4].pos), 3.5f);
+    EXPECT_GT(g.findEnemy(bear)->stun, 1);
+
+    int32_t gull = g.spawn(EnemyId::Gull, g.heroes[5].pos + Vec{2, 0}).id;
+    EXPECT_TRUE(g.useAbility(5, aim));
+    EXPECT_GT(g.findEnemy(gull)->stun, 2);
+}
+
+TEST(Heroes, helpEachOtherUp)
+{
+    Quiet g;
+    g.damageHero(g.heroes[0], 1000);
+    EXPECT_TRUE(g.heroes[0].down);
+    g.heroes[1].pos = g.heroes[1].anchor = g.heroes[0].pos;
+    g.run(3.2f);
+    EXPECT_FALSE(g.heroes[0].down);
+}
+
+TEST(Run, endsWhenEveryoneIsDownOrTheTentIsGone)
+{
+    Quiet g;
+    for (auto& h : g.heroes)
+        g.damageHero(h, 1000);
+    g.step();
+    EXPECT_EQ(g.phase, Phase::Lost);
+
+    Quiet tent;
+    tent.tentHp = 0;
+    tent.step();
+    EXPECT_EQ(tent.phase, Phase::Lost);
+}
+
+TEST(Run, bearIsSlowedByAFenceItHasToBreak)
+{
+    Quiet g;
+    g.sendAway();
+    g.startNight();
+    g.food = 200;
+    // a closed ring
+    for (int32_t y = -3; y <= 3; y++)
+        for (int32_t x = -3; x <= 3; x++)
+            if (std::max(std::abs(x), std::abs(y)) == 3)
+                g.build(BuildId::Fence, g.map->camp + Misc::Point(x, y));
+    size_t before = g.structures.size();
+    ASSERT_GT(before, 12u);
+    int32_t id = g.spawn(EnemyId::Bear, g.campPos() + Vec{5, 5}).id;
+    const_cast<Enemy*>(g.findEnemy(id))->awake = true;
+    g.run(4);
+    EXPECT_FLOAT_EQ(g.tentHp, g.tentMaxHp);
+    g.run(20);
+    EXPECT_LT(g.structures.size(), before);
+}
+
+TEST(Run, isTheSameForTheSameSeed)
+{
+    Game a(99, PARTY), b(99, PARTY);
+    for (int32_t i = 0; i < 60 * 150; i++)
+    {
+        botPlay(a);
+        a.step();
+        botPlay(b);
+        b.step();
+    }
+    EXPECT_EQ(a.food, b.food);
+    EXPECT_EQ(a.kills, b.kills);
+    EXPECT_FLOAT_EQ(a.heroes[0].pos.x, b.heroes[0].pos.x);
+}
+
+TEST(Run, canBeWonAndLost)
+{
+    const HeroId parties[][3] = {{HeroId::FireStarter, HeroId::Navigator, HeroId::Cook},
+                                 {HeroId::FireStarter, HeroId::Cook, HeroId::TentPoles},
+                                 {HeroId::Angler, HeroId::Guitarist, HeroId::Cook}};
+    int32_t won = 0, lost = 0, reached[DAYS + 1] = {};
+    for (uint32_t seed = 1; seed <= 30; seed++)
+    {
+        const auto& p = parties[seed % 3];
+        Game g(seed, {p[0], p[1], p[2]});
+        while (g.phase != Phase::Won && g.phase != Phase::Lost && g.time < 3600)
+        {
+            botPlay(g);
+            g.step();
+            g.events.clear();
+        }
+        ASSERT_LT(g.time, 3600) << "a run never ended, seed " << seed;
+        (g.phase == Phase::Won ? won : lost)++;
+        reached[g.nightsSurvived()]++;
+        printf("seed %2u party %u: %s day %d, %.0f s, %d kills, %d food found, tent %.0f%%\n",
+               seed,
+               seed % 3,
+               g.phase == Phase::Won ? "WON " : "lost",
+               g.day,
+               g.time,
+               g.kills,
+               g.foodFound,
+               double(g.tentHp / g.tentMaxHp * 100));
+    }
+    printf("won %d lost %d, nights survived:", won, lost);
+    for (int32_t n : reached)
+        printf(" %d", n);
+    printf("\n");
+    EXPECT_GT(won, 0);
+    EXPECT_GT(lost, 0);
+}

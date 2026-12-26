@@ -1,3 +1,38 @@
+# Cursed Lake
+
+A camping roguelite built on the freeablo engine. Three friends, five days, one lake that turns out to be cursed pirate waters.
+Gather food by day, defend the tent at night. It needs no Diablo files: all art and sound is made by the code.
+
+The game lives in [apps/campablo](apps/campablo), its design in [docs/cursed-lake-design.md](docs/cursed-lake-design.md).
+
+## Play on the desktop
+
+You need cmake, ninja and a C++17 compiler. On Arch or CachyOS, with the headers that SDL needs for its window and sound:
+
+```bash
+sudo pacman -S --needed base-devel cmake ninja mesa libx11 libxext libxcursor libxi libxrandr alsa-lib libpulse
+```
+
+```bash
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+ninja -C build cursed_lake
+./build/cursed_lake
+```
+
+F11 toggles full screen. If cmake 4 refuses an old bundled library, add `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` to the first line.
+
+## Play in the browser
+
+With [emscripten](https://emscripten.org) installed, `apps/campablo/web/build.sh cursed-lake.html` writes the whole game into one HTML file.
+
+## Tests
+
+`ninja -C build campablo_tests && ./build/campablo_tests` checks the rules and plays 30 full runs with a simple bot.
+
+---
+
+The original readme of the engine follows.
+
 # Project is Archived
 It was fun, but I'm archiving the project. More info here: https://github.com/wheybags/freeablo/issues/507
 <br>

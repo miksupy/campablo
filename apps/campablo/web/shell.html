@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cursed Lake</title>
+<meta name="claude:search" content="Cursed Lake is a pixel art camping roguelite game. Lead three friends through five days by a cursed pirate lake: gather food by day and defend the tent at night against mosquitoes, thieving raccoons, ghost pirates, a bear captain and a kraken. Isometric action with a little tower defence, played with mouse and keyboard or touch.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:#0c1414;color:#fff1d6;font:16px/1.4 ui-monospace,Menlo,Consolas,monospace;overflow:hidden;display:grid;place-items:center}
+#stage{position:relative;line-height:0}
+canvas{display:block;image-rendering:pixelated;touch-action:none;cursor:crosshair;outline:none;user-select:none;-webkit-user-select:none}
+#note{position:absolute;inset:0;display:grid;place-items:center;line-height:1.4;text-align:center;padding:16px;pointer-events:none}
+#turn{display:none;position:fixed;bottom:14px;left:0;right:0;text-align:center}
+@media(orientation:portrait) and (max-width:700px){#turn{display:block}}
+</style>
+</head>
+<body>
+<div id="stage">
+<canvas id="screen" width="640" height="360" tabindex="0" aria-label="Cursed Lake, a camping game"></canvas>
+<div id="note" role="status">Pitching the tent...</div>
+</div>
+<div id="turn">Turn your phone sideways for a bigger lake.</div>
+<script>
+// Everything the game needs from the browser. The game itself is WebAssembly, see platform_web.cpp
+const canvas = document.getElementById('screen');
+const context = canvas.getContext('2d');
+const note = document.getElementById('note');
+const SAVE = 'cursed-lake-save';
+
+const game = {
+  audio: null, buffers: [], loops: {},
+  save(data) { try { localStorage.setItem(SAVE, data); } catch (e) { /* private window */ } },
+  load() { try { return localStorage.getItem(SAVE) || ''; } catch (e) { return ''; } },
+  startAudio() {
+    // Browsers only allow sound after a click
+    if (this.audio) { if (this.audio.state === 'suspended') this.audio.resume().catch(() => {}); return; }
+    try { this.audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
+    const rate = Module._campSampleRate(), first = Module._campFirstLoop();
+    for (let i = 0; i < Module._campSoundCount(); i++) {
+      const length = Module._campSoundLength(i), at = Module._campSoundData() >> 2;
+      const buffer = this.audio.createBuffer(1, length, rate);
+      buffer.getChannelData(0).set(Module.HEAPF32.subarray(at, at + length));
+      this.buffers.push(buffer);
+      if (i >= first) {
+        const source = this.audio.createBufferSource(), gain = this.audio.createGain();
+        source.buffer = buffer; source.loop = true; gain.gain.value = 0;
+        source.connect(gain).connect(this.audio.destination); source.start();
+        this.loops[i] = gain;
+      }
+    }
+  },
+  play(sfx, volume, pitch) {
+    if (!this.audio || this.audio.state !== 'running') return;
+    const source = this.audio.createBufferSource(), gain = this.audio.createGain();
+    source.buffer = this.buffers[sfx]; source.playbackRate.value = pitch; gain.gain.value = volume * 0.5;
+    source.connect(gain).connect(this.audio.destination); source.start();
+  },
+  loop(sfx, volume) {
+    const gain = this.loops[sfx];
+    if (gain && Math.abs(gain.gain.value - volume * 0.5) > 0.004) gain.gain.setTargetAtTime(volume * 0.5, this.audio.currentTime, 0.25);
+  },
+};
+
+function fit() {
+  const scale = Math.min(innerWidth / 640, innerHeight / 360);
+  // Whole steps look sharpest. Fall back to filling the window when that would waste a lot of it.
+  const dots = scale * devicePixelRatio, whole = Math.floor(dots) / devicePixelRatio;
+  const use = dots >= 1 && whole / scale > 0.86 ? whole : scale;
+  canvas.style.width = 640 * use + 'px';
+  canvas.style.height = 360 * use + 'px';
+}
+addEventListener('resize', fit);
+fit();
+
+function start() {
+  const text = game.load(), bytes = Module.lengthBytesUTF8(text) + 1, at = Module._malloc(bytes);
+  Module.stringToUTF8(text, at, bytes);
+  Module._campStart((Math.random() * 2 ** 32) >>> 0, at);
+  Module._free(at);
+  note.remove();
+  canvas.focus();
+
+  let held = false;
+  const point = (e, pressed, right) => {
+    const box = canvas.getBoundingClientRect();
+    Module._campMouse(Math.floor((e.clientX - box.left) * 640 / box.width), Math.floor((e.clientY - box.top) * 360 / box.height), held ? 1 : 0, pressed ? 1 : 0, right ? 1 : 0);
+  };
+  canvas.addEventListener('pointerdown', e => {
+    e.preventDefault(); canvas.focus(); game.startAudio();
+    if (e.button === 0) { held = true; try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* gone already */ } }
+    point(e, e.button === 0, e.button === 2);
+  });
+  addEventListener('pointermove', e => point(e));
+  for (const type of ['pointerup', 'pointercancel']) addEventListener(type, e => { if (e.button <= 0) held = false; point(e); });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  const special = { Escape: 27, Enter: 13, Tab: 9 }, down = new Set();
+  const walk = { KeyW: 0, ArrowUp: 0, KeyA: 1, ArrowLeft: 1, KeyS: 2, ArrowDown: 2, KeyD: 3, ArrowRight: 3 };
+  const walking = () => { const on = [0, 0, 0, 0]; for (const c of down) if (c in walk) on[walk[c]] = 1; Module._campHeld(...on); };
+  addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    game.startAudio();
+    if (e.key in special || e.code in walk) e.preventDefault();
+    if (!e.repeat) {
+      const code = special[e.key] || (e.key.length === 1 ? e.key.toLowerCase().charCodeAt(0) : 0);
+      if (code && code < 127) Module._campKey(code);
+    }
+    down.add(e.code); walking();
+  });
+  addEventListener('keyup', e => { down.delete(e.code); walking(); });
+  addEventListener('blur', () => { down.clear(); held = false; walking(); });
+
+  let last = performance.now();
+  const frame = now => {
+    const at = Module._campFrame(Math.min(0.1, (now - last) / 1000));
+    last = now;
+    context.putImageData(new ImageData(new Uint8ClampedArray(Module.HEAPU8.buffer, at, 640 * 360 * 4), 640, 360), 0, 0);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  document.addEventListener('visibilitychange', () => {
+    if (game.audio) (document.hidden ? game.audio.suspend() : game.audio.resume()).catch(() => {});
+  });
+}
+
+var Module = {
+  onRuntimeInitialized: start,
+  onAbort: () => { note.textContent = 'The game could not start in this browser.'; document.getElementById('stage').append(note); },
+};
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

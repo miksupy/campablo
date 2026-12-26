@@ -16,6 +16,7 @@ project (Freeablo)
 set(FA_COMPILER_FLAGS "")
 
 set (CMAKE_CXX_STANDARD 17)
+set (CMAKE_C_STANDARD 11) # some bundled libraries are too old for C23, the default since GCC 15
 
 if(WIN32)
 	add_definitions(-DNOMINMAX) # http://stackoverflow.com/questions/5004858/stdmin-gives-error
@@ -82,6 +83,7 @@ add_subdirectory (components)
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
+add_subdirectory(apps/campablo)
 add_subdirectory(apps/freeablo)
 add_subdirectory(apps/celview)
 add_subdirectory(apps/mpqtool)

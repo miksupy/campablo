@@ -78,7 +78,8 @@ namespace FAWorld
                      Misc::Point start,
                      Misc::Point& goal,
                      std::unordered_map<Misc::Point, Misc::Point>& came_from,
-                     bool findAdjacent)
+                     bool findAdjacent,
+                     int32_t maxIterations)
     {
         auto goalPassable = level->isPassable(goal, actor);
         PriorityQueue<Misc::Point> frontier;
@@ -92,7 +93,7 @@ namespace FAWorld
         costSoFar.get(start.x, start.y) = 0;
 
         int32_t iterations = 0;
-        while (!frontier.empty() && iterations < 1000)
+        while (!frontier.empty() && iterations < maxIterations)
         {
             iterations++;
             Misc::Point current = frontier.get();
@@ -141,12 +142,13 @@ namespace FAWorld
         return path;
     }
 
-    Misc::Points pathFind(GameLevelImpl* level, const Actor* actor, const Misc::Point& start, const Misc::Point& goal, bool& bArrivable, bool findAdjacent)
+    Misc::Points pathFind(
+        GameLevelImpl* level, const Actor* actor, const Misc::Point& start, const Misc::Point& goal, bool& bArrivable, bool findAdjacent, int32_t maxIterations)
     {
         auto adjustedGoal = goal;
         std::unordered_map<Misc::Point, Misc::Point> cameFrom;
 
-        bArrivable = AStarSearch(level, actor, start, adjustedGoal, cameFrom, findAdjacent);
+        bArrivable = AStarSearch(level, actor, start, adjustedGoal, cameFrom, findAdjacent, maxIterations);
         if (!bArrivable)
             return {};
 
