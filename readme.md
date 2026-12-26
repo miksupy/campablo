@@ -27,7 +27,7 @@ With [emscripten](https://emscripten.org) installed, `apps/campablo/web/build.sh
 
 ## Tests
 
-`ninja -C build campablo_tests && ./build/campablo_tests` checks the rules and plays 30 full runs with a simple bot.
+`ninja -C build campablo_tests && ./build/campablo_tests` checks the rules and plays 60 full runs with a simple bot, half of them without doing the camp jobs.
 
 ---
 

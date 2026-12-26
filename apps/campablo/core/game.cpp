@@ -57,7 +57,7 @@ namespace Camp
     {
         map = std::make_unique<Map>(mRng, biome, day);
         phase = Phase::Day;
-        phaseTime = phaseTotal = 80.0f;
+        phaseTime = phaseTotal = DAY_LENGTH;
         enemies.clear();
         structures.clear();
         forts.clear();
@@ -94,7 +94,11 @@ namespace Camp
             h.manual = {};
             h.cooldown = 0;
             h.wet = 0;
+            h.job = JobId::Count;
+            h.working = false;
+            h.bushTime = 0;
         }
+        planJobs();
 
         raining = false;
         // The first day always shows what rain does
@@ -152,6 +156,12 @@ namespace Camp
         emit(EventType::NightStart, campPos(), float(day));
         if (hungry)
             emit(EventType::Hungry, campPos());
+        else if (job(JobId::Dinner).done)
+            serveDinner();
+        // Everyone drops their tools. Whoever is needed at them can be sent back.
+        for (auto& h : heroes)
+            h.job = JobId::Count;
+        mBushTimer = 12;
 
         // What was dangerous by day is stronger now
         for (auto& e : enemies)
@@ -235,12 +245,12 @@ namespace Camp
         // Pack up: half the price of what is still standing comes back
         int32_t refund = 0;
         for (const auto& s : structures)
-            refund += def(s.type).cost;
+            refund += s.homemade ? 0 : def(s.type).cost;
         food += refund / 2;
 
         for (auto& h : heroes)
         {
-            h.hp = h.down ? h.maxHp * 0.5f : std::min(h.maxHp, h.hp + h.maxHp * 0.3f);
+            h.hp = h.down ? h.maxHp * 0.5f : std::min(h.maxHp, h.hp + h.maxHp * (tentUp() ? 0.3f : 0.1f));
             h.down = false;
             h.revive = 0;
             h.wet = 0;
@@ -384,7 +394,7 @@ namespace Camp
 
     bool Game::isSheltered(Vec pos) const
     {
-        if (distance(pos, campPos()) < 1.9f)
+        if (tentUp() && distance(pos, campPos()) < 1.9f)
             return true;
         return std::any_of(forts.begin(), forts.end(), [&](const Fort& f) { return distance(f.pos, pos) < 1.9f; });
     }
@@ -495,6 +505,7 @@ namespace Camp
             Hero& h = heroes[size_t(i)];
             if (h.down)
                 continue;
+            h.job = JobId::Count;
             h.order = Order::Move;
             h.target = nearestWalkable(where + (who.size() > 1 ? formation[slot++ % 4] : Vec{}));
             h.anchor = h.target;
@@ -509,6 +520,7 @@ namespace Camp
             Hero& h = heroes[size_t(i)];
             if (h.down)
                 continue;
+            h.job = JobId::Count;
             h.order = Order::Attack;
             h.targetEnemy = enemyId;
             h.repath = 0;
@@ -524,6 +536,7 @@ namespace Camp
             if (direction.length() > 0)
             {
                 h.order = Order::None;
+                h.job = JobId::Count;
                 h.path.clear();
             }
         }
@@ -532,7 +545,7 @@ namespace Camp
     bool Game::canUseAbility(int32_t index) const
     {
         const Hero& h = heroes[size_t(index)];
-        return !isPaused() && !h.down && h.cooldown <= 0 && food >= def(h.id).foodCost;
+        return !isPaused() && !h.down && h.bushTime <= 0 && h.cooldown <= 0 && food >= def(h.id).foodCost;
     }
 
     bool Game::useAbility(int32_t index, Vec aim)
@@ -669,7 +682,7 @@ namespace Camp
         e.pos = e.home = pos;
         float growth = float(day - 1);
         float night = nightFactor();
-        e.maxHp = d.maxHp * (d.boss ? 1.0f : (1 + 0.24f * growth) * (1 + 0.25f * night));
+        e.maxHp = d.maxHp * (d.boss ? 1.0f : (1 + 0.28f * growth) * (1 + 0.25f * night));
         e.hp = e.maxHp;
         e.damage = d.damage * (d.boss ? 1.0f : 1 + 0.16f * growth) * (1 + 0.35f * night);
         e.speed = d.speed * (1 + 0.15f * night);
@@ -689,6 +702,8 @@ namespace Camp
         amount *= 1 + 0.2f * float(stacks(BoonId::SharpSticks));
         if (hungry)
             amount *= 0.8f;
+        if (wellFed)
+            amount *= 1.15f;
         if (e.marked > 0)
             amount *= 1.35f;
         if (d.ghost && !stacks(BoonId::GhostStories) && !isLit(e.pos))
@@ -750,6 +765,9 @@ namespace Camp
             h.hp = 0;
             h.down = true;
             h.revive = 0;
+            h.job = JobId::Count;
+            h.working = false;
+            h.bushTime = 0;
             h.order = Order::None;
             h.path.clear();
             emit(EventType::HeroDown, h.pos, 0, int32_t(h.id));
@@ -887,6 +905,8 @@ namespace Camp
         for (auto& h : heroes)
             updateHero(h);
         updateSpots();
+        updateJobs();
+        updateBushes();
 
         if (phase == Phase::Night)
         {
@@ -1090,6 +1110,7 @@ namespace Camp
         if (byFire && h.hp < h.maxHp)
             h.hp = std::min(h.maxHp, h.hp + DT * 3.5f * (1 + 0.6f * float(stacks(BoonId::Marshmallows))));
 
+        h.working = false;
         const float speed = heroSpeed(h) * DT;
         const Vec before = h.pos;
         auto fight = [&](Enemy& e) {
@@ -1111,7 +1132,23 @@ namespace Camp
                 followPath(h.pos, h.path, h.repath, e.pos, speed, false, nullptr);
         };
 
-        if (h.manual.length() > 0)
+        if (h.bushTime > 0)
+        {
+            // Nothing is more important right now
+            if (distance(h.pos, h.bush) > 0.3f)
+            {
+                if (!followPath(h.pos, h.path, h.repath, h.bush, speed, false, nullptr))
+                    h.bushTime = 0;
+            }
+            else
+                tick(h.bushTime, DT);
+            if (h.bushTime <= 0)
+            {
+                h.path.clear();
+                h.repath = 0;
+            }
+        }
+        else if (h.manual.length() > 0)
         {
             slide(h.pos, h.manual * speed, false);
             h.anchor = h.pos;
@@ -1155,6 +1192,8 @@ namespace Camp
             }
             if (best)
                 fight(*best);
+            else if (work(h, speed))
+                h.anchor = h.pos;
             else if (distance(h.pos, h.anchor) > 0.5f)
                 followPath(h.pos, h.path, h.repath, h.anchor, speed, false, nullptr);
         }
@@ -1266,8 +1305,7 @@ namespace Camp
                 emit(EventType::Stolen, campPos(), float(amount));
                 return;
             }
-            tentHp -= damage;
-            emit(EventType::TentHit, campPos(), damage);
+            damageTent(damage);
         }
     }
 
@@ -1684,8 +1722,7 @@ namespace Camp
                 }
                 else if (s.life > 0 && s.kind == ShotKind::Bullet && distance(s.pos, campPos()) < 0.9f)
                 {
-                    tentHp -= s.damage;
-                    emit(EventType::TentHit, campPos(), s.damage);
+                    damageTent(s.damage);
                     s.life = 0;
                 }
             }
@@ -1723,8 +1760,7 @@ namespace Camp
                     s.hp -= z.damage;
             if (distance(campPos(), z.pos) < z.radius + 0.6f)
             {
-                tentHp -= z.damage;
-                emit(EventType::TentHit, campPos(), z.damage);
+                damageTent(z.damage);
             }
             if (z.ink)
             {

@@ -120,6 +120,7 @@ TEST(Wet, slowsYouDownAndFireDriesYou)
 TEST(Wet, rainSoaksYouUnlessYouAreInTheTent)
 {
     Quiet g;
+    g.finishJob(JobId::Tent);
     g.setRain(true, 1000);
     g.fires[0].lit = false;
     g.heroes[0].pos = g.heroes[0].anchor = g.campPos();
@@ -143,7 +144,7 @@ TEST(Night, strengthensEnemies)
 TEST(Night, fallsWhenTheDayIsOver)
 {
     Quiet g;
-    g.run(79);
+    g.run(Game::DAY_LENGTH - 1);
     EXPECT_EQ(g.phase, Phase::Day);
     g.run(2);
     EXPECT_EQ(g.phase, Phase::Night);
@@ -301,39 +302,173 @@ TEST(Run, isTheSameForTheSameSeed)
     EXPECT_FLOAT_EQ(a.heroes[0].pos.x, b.heroes[0].pos.x);
 }
 
-TEST(Run, canBeWonAndLost)
+TEST(Jobs, takeTimeAndGoFasterTogether)
 {
-    const HeroId parties[][3] = {{HeroId::FireStarter, HeroId::Navigator, HeroId::Cook},
-                                 {HeroId::FireStarter, HeroId::Cook, HeroId::TentPoles},
-                                 {HeroId::Angler, HeroId::Guitarist, HeroId::Cook}};
-    int32_t won = 0, lost = 0, reached[DAYS + 1] = {};
-    for (uint32_t seed = 1; seed <= 30; seed++)
-    {
-        const auto& p = parties[seed % 3];
-        Game g(seed, {p[0], p[1], p[2]});
-        while (g.phase != Phase::Won && g.phase != Phase::Lost && g.time < 3600)
-        {
-            botPlay(g);
+    auto secondsToPitch = [](size_t workers) {
+        Quiet g({HeroId::FireStarter, HeroId::Cook});
+        for (size_t i = 0; i < workers; i++)
+            g.assign(int32_t(i), JobId::Tent);
+        float seconds = 0;
+        for (; !g.tentUp() && seconds < 90; seconds += Game::DT)
             g.step();
-            g.events.clear();
-        }
-        ASSERT_LT(g.time, 3600) << "a run never ended, seed " << seed;
-        (g.phase == Phase::Won ? won : lost)++;
-        reached[g.nightsSurvived()]++;
-        printf("seed %2u party %u: %s day %d, %.0f s, %d kills, %d food found, tent %.0f%%\n",
-               seed,
-               seed % 3,
-               g.phase == Phase::Won ? "WON " : "lost",
-               g.day,
-               g.time,
-               g.kills,
-               g.foodFound,
-               double(g.tentHp / g.tentMaxHp * 100));
+        EXPECT_EQ(g.heroes[0].job, JobId::Count) << "a finished job lets go of people";
+        return seconds;
+    };
+    float one = secondsToPitch(1), two = secondsToPitch(2);
+    EXPECT_GT(one, def(JobId::Tent).seconds);
+    EXPECT_LT(one, def(JobId::Tent).seconds + 4);
+    EXPECT_LT(two, one * 0.65f);
+}
+
+TEST(Jobs, anotherOrderTakesYouOffTheJobButKeepsTheProgress)
+{
+    Quiet g;
+    g.assign(0, JobId::Latrine);
+    g.run(15);
+    float progress = g.jobProgress(JobId::Latrine);
+    EXPECT_GT(progress, 0.1f);
+    g.orderMove({0}, g.campPos() + Vec{3, 3});
+    EXPECT_EQ(g.heroes[0].job, JobId::Count);
+    g.run(5);
+    EXPECT_FLOAT_EQ(g.jobProgress(JobId::Latrine), progress);
+}
+
+TEST(Jobs, anUnpitchedTentKeepsNobodyDryAndTearsEasily)
+{
+    Quiet g;
+    EXPECT_FALSE(g.isSheltered(g.campPos()));
+    float before = g.tentHp;
+    g.damageTent(10);
+    EXPECT_FLOAT_EQ(before - g.tentHp, 20);
+    g.finishJob(JobId::Tent);
+    EXPECT_TRUE(g.isSheltered(g.campPos()));
+    before = g.tentHp;
+    g.damageTent(10);
+    EXPECT_FLOAT_EQ(before - g.tentHp, 10);
+}
+
+TEST(Jobs, dinnerNeedsAFireAndMakesTheNightEasier)
+{
+    Quiet g({HeroId::Cook, HeroId::Navigator});
+    g.setRain(true, 1000);
+    g.fires[0].lit = false;
+    g.assign(0, JobId::Dinner);
+    g.run(12);
+    EXPECT_FLOAT_EQ(g.jobProgress(JobId::Dinner), 0);
+    g.setRain(false, 1000);
+    g.run(13); // relights it first
+    EXPECT_TRUE(g.job(JobId::Dinner).done);
+    EXPECT_FALSE(g.wellFed) << "nobody eats before dusk";
+
+    g.heroes[1].hp = 10;
+    g.startNight();
+    EXPECT_TRUE(g.wellFed);
+    EXPECT_GT(g.heroes[1].hp, 20);
+    Enemy bear = g.spawn(EnemyId::Bear, g.campPos());
+    float hp = bear.hp;
+    g.damageEnemy(bear, 10);
+    EXPECT_FLOAT_EQ(hp - bear.hp, 11.5f);
+}
+
+TEST(Jobs, latrineTakesLongerInHardGroundAndLessInRain)
+{
+    Quiet g({HeroId::Cook});
+    const Hero& h = g.heroes[0];
+    float woods = g.jobRate(h, JobId::Latrine);
+    g.setRain(true, 1000);
+    EXPECT_GT(g.jobRate(h, JobId::Latrine), woods);
+    g.setRain(false, 1000);
+    g.map->biome = BiomeId::GullRocks;
+    EXPECT_LT(g.jobRate(h, JobId::Latrine), woods);
+}
+
+TEST(Jobs, withoutALatrinePeopleWanderOffAtNight)
+{
+    for (bool dug : {false, true})
+    {
+        Quiet g;
+        g.setRain(false, 1000);
+        if (dug)
+            g.finishJob(JobId::Latrine);
+        g.startNight();
+        g.run(13);
+        EXPECT_EQ(g.saw(EventType::CaughtShort), !dug);
+        bool away = false;
+        for (const auto& h : g.heroes)
+            away = away || h.bushTime > 0;
+        EXPECT_EQ(away, !dug);
     }
-    printf("won %d lost %d, nights survived:", won, lost);
-    for (int32_t n : reached)
-        printf(" %d", n);
-    printf("\n");
-    EXPECT_GT(won, 0);
-    EXPECT_GT(lost, 0);
+}
+
+TEST(Jobs, theFenceGoesUpPieceByPieceAndIsMended)
+{
+    Quiet g;
+    g.food = 0;
+    ASSERT_GT(g.fenceSections(), 8);
+    g.assign(0, JobId::Fence);
+    g.run(12);
+    int32_t some = g.fenceStanding();
+    EXPECT_GT(some, 2);
+    EXPECT_LT(some, g.fenceSections());
+    for (int32_t i = 1; i < 3; i++)
+        g.assign(i, JobId::Fence);
+    g.run(50);
+    EXPECT_EQ(g.fenceStanding(), g.fenceSections());
+    EXPECT_TRUE(g.job(JobId::Fence).done);
+    EXPECT_EQ(g.food, 0);
+
+    g.structures[0].hp = 0;
+    g.run(0.1f);
+    EXPECT_TRUE(g.canAssign(0, JobId::Fence));
+    g.assign(0, JobId::Fence);
+    g.run(8);
+    EXPECT_EQ(g.fenceStanding(), g.fenceSections());
+}
+
+TEST(Jobs, duskSendsEveryoneToTheDefence)
+{
+    Quiet g;
+    g.assign(0, JobId::Latrine);
+    g.run(3);
+    g.startNight();
+    EXPECT_EQ(g.heroes[0].job, JobId::Count);
+    EXPECT_TRUE(g.canAssign(0, JobId::Latrine));
+}
+
+namespace
+{
+    int32_t playRuns(bool jobs)
+    {
+        const HeroId parties[][3] = {{HeroId::FireStarter, HeroId::Navigator, HeroId::Cook},
+                                     {HeroId::FireStarter, HeroId::Cook, HeroId::TentPoles},
+                                     {HeroId::Angler, HeroId::Guitarist, HeroId::Cook}};
+        int32_t won = 0, reached[DAYS + 1] = {};
+        for (uint32_t seed = 1; seed <= 30; seed++)
+        {
+            const auto& p = parties[seed % 3];
+            Game g(seed, {p[0], p[1], p[2]});
+            while (g.phase != Phase::Won && g.phase != Phase::Lost && g.time < 3600)
+            {
+                botPlay(g, jobs);
+                g.step();
+                g.events.clear();
+            }
+            EXPECT_LT(g.time, 3600) << "a run never ended, seed " << seed;
+            won += g.phase == Phase::Won;
+            reached[g.nightsSurvived()]++;
+        }
+        printf("%s: won %d of 30, nights survived:", jobs ? "with jobs" : "without jobs", won);
+        for (int32_t n : reached)
+            printf(" %d", n);
+        printf("\n");
+        return won;
+    }
+}
+
+TEST(Run, canBeWonAndLostAndTheJobsMatter)
+{
+    int32_t with = playRuns(true), without = playRuns(false);
+    EXPECT_GT(with, 0);
+    EXPECT_LT(with, 30);
+    EXPECT_GT(with, without);
 }

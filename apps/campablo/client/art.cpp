@@ -671,12 +671,30 @@ namespace Camp
             return s;
         }
 
-        Sprite drawTent(bool broken)
+        /// Canvas, bag and poles as they came out of the car
+        Sprite drawTentBag()
+        {
+            Sprite s{Bitmap(92, 70), 46, 50};
+            Bitmap& b = s.image;
+            const Colour cloth = rgb(0xE0672E);
+            b.poly({{12, 48}, {34, 36}, {76, 40}, {80, 48}, {48, 60}}, scale(cloth, 0.75f));
+            b.poly({{16, 47}, {36, 38}, {60, 42}, {46, 55}}, cloth);
+            b.line(30, 45, 58, 52, 1.2f, scale(cloth, 0.6f));
+            b.line(44, 40, 70, 46, 1.2f, scale(cloth, 0.6f));
+            b.line(18, 60, 50, 66, 1.6f, rgb(0xC0C8D4));
+            b.line(24, 57, 56, 64, 1.6f, rgb(0xC0C8D4));
+            b.ball(68, 56, 8, 5, rgb(0x4A6A9A));
+            b.line(64, 52, 64, 60, 1.4f, rgb(0xF6E2B0));
+            b.outline(INK);
+            return s;
+        }
+
+        Sprite drawTent(bool broken, float lower = 0)
         {
             Sprite s{Bitmap(92, 70), 46, 50};
             Bitmap& b = s.image;
             const Colour cloth = rgb(0xE0672E), shade = rgb(0xA8422A), inside = rgb(0x3A2030);
-            const float top = broken ? 26.0f : 8.0f;
+            const float top = (broken ? 26.0f : 8.0f) + lower;
             b.line(46, 60, 88, 52, 1, rgb(0xD8D0C0));
             b.line(8, 46, 2, 54, 1, rgb(0xD8D0C0));
             b.poly({{8, 46}, {30, top}, {66, top - 3}, {84, 40}, {46, 62}}, shade);
@@ -697,8 +715,9 @@ namespace Camp
             }
             else
             {
-                b.line(30, top, 30, 1, 1.4f, rgb(0x8A5A34));
-                b.poly({{30, 1}, {40, 3.5f}, {30, 7}}, rgb(0xF6E2B0));
+                b.line(30, top, 30, 1 + lower, 1.4f, rgb(0x8A5A34));
+                if (lower <= 0)
+                    b.poly({{30, 1}, {40, 3.5f}, {30, 7}}, rgb(0xF6E2B0));
             }
             b.outline(INK);
             return s;
@@ -878,6 +897,14 @@ namespace Camp
                     heroes[i][back][f] = drawHero(id, f, back != 0);
             fallen[i] = {heroes[i][0][Idle].image.rotated(), 21, 26};
             portraits[i] = drawPortrait(id);
+            faces[i] = Bitmap(PORTRAIT / 2, PORTRAIT / 2);
+            for (int32_t y = 0; y < PORTRAIT / 2; y++)
+                for (int32_t x = 0; x < PORTRAIT / 2; x++)
+                {
+                    const Bitmap& p = portraits[i];
+                    Colour top = mix(p.get(x * 2, y * 2), p.get(x * 2 + 1, y * 2), 0.5f), low = mix(p.get(x * 2, y * 2 + 1), p.get(x * 2 + 1, y * 2 + 1), 0.5f);
+                    faces[i].put(x, y, mix(top, low, 0.5f));
+                }
         }
 
         auto add = [&](EnemyId id, int32_t frames, const std::function<Sprite(int32_t)>& draw) {
@@ -951,6 +978,9 @@ namespace Camp
         }
         tent = drawTent(false);
         tentBroken = drawTent(true);
+        tentStages[0] = drawTentBag();
+        tentStages[1] = drawTent(false, 24);
+        tentStages[2] = drawTent(false, 11);
         cooler = drawCooler(false);
         coolerOpen = drawCooler(true);
         berries = drawBush(false);
@@ -973,6 +1003,41 @@ namespace Camp
                 b.poly({{x - 2.6f, 10.0f + float(i % 2) * 2}, {x + 2.6f, 10.0f + float(i % 2) * 2}, {x, 4}}, rgb(0xD8B07A));
             }
             b.line(3, 21, 31, 19, 3, rgb(0x5E3E2A));
+        });
+        // The hole, from "about here" to a proper little house
+        auto spade = [](Bitmap& b, float x, float y) {
+            b.line(x, y, x + 3, y - 18, 2, rgb(0x9A7A44));
+            b.line(x, y - 18, x + 6, y - 18, 2, rgb(0x9A7A44));
+            b.poly({{x - 4, y - 3}, {x + 4, y - 2}, {x + 2, y + 6}, {x - 3, y + 5}}, rgb(0xB8C0CC));
+        };
+        latrineSpot = small(44, 36, 22, 26, [&](Bitmap& b) {
+            b.line(12, 22, 30, 31, 2, rgb(0xE8E0D0));
+            b.line(30, 22, 12, 31, 2, rgb(0xE8E0D0));
+            spade(b, 35, 22);
+        });
+        latrineHole = small(48, 40, 24, 28, [&](Bitmap& b) {
+            b.ball(37, 25, 8, 6, rgb(0x8A6038));
+            b.ball(33, 28, 6, 4, rgb(0x9C7044));
+            b.ellipse(18, 29, 14, 7, rgb(0x6A4830));
+            b.ellipse(18, 30, 11, 5, rgb(0x1C1420));
+            spade(b, 38, 18);
+        });
+        latrine = small(40, 56, 20, 47, [](Bitmap& b) {
+            const Colour wood = rgb(0x9A6A40);
+            b.poly({{5, 16}, {21, 21}, {21, 53}, {5, 46}}, wood);
+            b.poly({{21, 21}, {35, 15}, {35, 46}, {21, 53}}, scale(wood, 0.72f));
+            b.poly({{2, 16}, {18, 5}, {38, 13}, {21, 23}}, rgb(0x6A4830));
+            b.poly({{8, 23}, {18, 26}, {18, 50}, {8, 46}}, scale(wood, 1.25f));
+            b.ellipse(13, 31, 2.6f, 3, INK); // the moon in the door
+            b.ellipse(14, 30, 1.8f, 2.2f, scale(wood, 1.25f));
+            b.rect(16, 38, 2, 2, rgb(0xFFD166));
+        });
+        pot = small(34, 36, 17, 32, [](Bitmap& b) {
+            b.line(4, 34, 17, 3, 2, rgb(0x7A5034));
+            b.line(30, 34, 17, 3, 2, rgb(0x8E6040));
+            b.line(17, 3, 17, 14, 1, rgb(0xC0C8D4));
+            b.ball(17, 19, 7.5f, 6, rgb(0x5A6070));
+            b.ellipse(17, 15, 6.5f, 2.2f, rgb(0xE0904A));
         });
         citronella = small(18, 38, 9, 34, [](Bitmap& b) {
             b.line(9, 35, 9, 14, 2.4f, rgb(0x9A7A44));

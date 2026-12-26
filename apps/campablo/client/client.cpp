@@ -254,28 +254,30 @@ namespace Camp
             {&mArt.fireLogs.image, {"Fires heal and dry you", "Rain puts them out. Stand still next to a dead fire to light it again."}},
             {&mArt.rainIcon, {"Wet gear slows you down", "Rain and shallow water soak you. The tent and fires keep you dry."}},
             {&mArt.foodDrop.image, {"Food is money", "Gather it by day. It buys defences, and everyone eats one at dusk."}},
+            {&mArt.latrineHole.image, {"A camp is work", "Give friends jobs by tapping their faces. The tent, dinner, latrine and fence all take time."}},
             {&mArt.moonIcon, {"Night makes enemies stronger", "Defend the tent until dawn. If it falls, or all of you do, the trip is over."}},
             {&mArt.enemies[size_t(EnemyId::GhostPirate)][0].image, {"Ghosts are solid in firelight", "In the dark they only take half damage."}},
             {&mArt.cooler.image, {"Open lost coolers", "Each one holds food and a camp trick that lasts all trip."}},
         };
-        int32_t y = 44;
+        int32_t y = 36;
         for (const auto& r : rules)
         {
             mScreen.blit(*r.first, 62 - r.first->w / 2, y + 12 - r.first->h / 2);
             drawText(mScreen, 92, y + 2, r.second.first, GOLD);
             drawText(mScreen, 92, y + 14, r.second.second, CREAM);
-            y += 34;
+            y += 29;
         }
-        panel(20, 252, 600, 66);
+        panel(20, 243, 600, 80);
         const char* controls[][2] = {{"Click", "walk, attack, gather"},
                                      {"1 2 3, Tab", "pick a friend, pick everyone"},
+                                     {"T F G B", "tent, dinner, latrine, fence"},
                                      {"Q E R", "abilities"},
                                      {"Z X C", "build defences"},
                                      {"W A S D or arrows", "walk"},
                                      {"Esc, M", "pause, sound"}};
-        for (int32_t i = 0; i < 6; i++)
+        for (int32_t i = 0; i < 7; i++)
         {
-            int32_t x = 34 + (i / 3) * 300, cy = 262 + (i % 3) * 16;
+            int32_t x = 34 + (i / 4) * 300, cy = 251 + (i % 4) * 17;
             drawText(mScreen, x, cy, controls[i][0], GOLD);
             drawText(mScreen, x + 100, cy, controls[i][1], CREAM);
         }
@@ -321,6 +323,9 @@ namespace Camp
             drawText(mScreen, x + 60, y + 8, d.name, CREAM, 2);
             drawWrapped(mScreen, x + 60, y + 28, w - 66, d.title, GOLD);
             drawText(mScreen, x + 8, y + 58, d.ability, BLUE);
+            static const char* talents[] = {"Pitches fast", "Cooks fast", "Digs fast", "Fences fast"};
+            const char* talent = talents[std::max_element(std::begin(d.skill), std::end(d.skill)) - std::begin(d.skill)];
+            drawText(mScreen, x + w - 8 - textWidth(talent), y + 58, talent, GREEN);
             drawWrapped(mScreen, x + 8, y + 69, w - 14, d.abilityText, CREAM);
             drawText(mScreen, x + 8, y + 105, "\"" + std::string(d.quote) + "\"", SOFT);
 
@@ -444,9 +449,19 @@ namespace Camp
     {
         std::vector<int32_t> all;
         for (int32_t i = 0; i < int32_t(mGame->heroes.size()); i++)
-            if (mSelected < 0 || mSelected == i)
+            if (mSelected < 0 ? mGame->heroes[size_t(i)].job == JobId::Count : mSelected == i)
+                all.push_back(i);
+        if (all.empty())
+            for (int32_t i = 0; i < int32_t(mGame->heroes.size()); i++)
                 all.push_back(i);
         return all;
+    }
+
+    Vec Client::inView(Vec pos) const
+    {
+        auto p = toScreen(pos);
+        const bool visible = p.first > 160 && p.first < WIDTH - 60 && p.second > 60 && p.second < HEIGHT - 50;
+        return visible ? pos : toWorld(WIDTH / 2, HEIGHT / 2);
     }
 
     std::pair<int32_t, int32_t> Client::toScreen(Vec v) const
@@ -516,7 +531,9 @@ namespace Camp
         for (int32_t i = 0; i < int32_t(g.heroes.size()); i++)
             everyone.push_back(i);
         g.steer(everyone, {});
-        if (steer.length() > 0)
+        // A stray click must not pull everyone off their work
+        const bool busy = mSelected < 0 && std::all_of(g.heroes.begin(), g.heroes.end(), [](const Hero& h) { return h.down || h.job != JobId::Count; });
+        if (steer.length() > 0 && !busy)
             g.steer(who, steer);
 
         if (mInput.right && (mPlacing >= 0 || mAiming >= 0))
@@ -551,7 +568,11 @@ namespace Camp
         }
         if (pressed)
         {
-            if (const Enemy* e = enemyUnderMouse())
+            auto refuse = [&] {
+                mFloaters.push_back({mouse, 0, "Everyone is working. Pick someone first.", GOLD});
+                click();
+            };
+            if (const Enemy* e = busy ? nullptr : enemyUnderMouse())
             {
                 g.orderAttack(who, e->id);
                 return;
@@ -568,6 +589,8 @@ namespace Camp
                     return;
                 }
             }
+            if (busy)
+                return refuse();
             g.orderMove(who, mouse);
             mMarker = mouse;
             mMarkerTime = 0.5f;
@@ -578,7 +601,7 @@ namespace Camp
         {
             // Hold the button to keep walking
             mWalkRepeat -= 1.0f / 60;
-            if (mWalkRepeat <= 0)
+            if (mWalkRepeat <= 0 && !busy)
             {
                 mWalkRepeat = 0.2f;
                 g.orderMove(who, mouse);
@@ -698,6 +721,18 @@ namespace Camp
                 case EventType::Build:
                     burst(e.pos, 2, 10, rgb(0xD8B07A), rgb(0x7A5034), 1.4f, 0.4f, 2);
                     sound(Sfx::Build);
+                    break;
+                case EventType::JobDone: {
+                    static const char* said[] = {"The tent is up!", "Dinner is ready!", "The latrine is dug!", "The fence is up!"};
+                    mFloaters.push_back({inView(e.pos), 0, said[e.id], GREEN});
+                    burst(e.pos, 8, 20, rgb(0xFFF0A0), rgb(0x8CE07A), 1.8f, 0.8f, 2, 4);
+                    if (!mSave.muted)
+                        mPlatform.play(Sfx::Heal, 0.8f, 1.2f);
+                    break;
+                }
+                case EventType::CaughtShort:
+                    mFloaters.push_back({inView(e.pos), 0, std::string(def(HeroId(e.id)).name) + " has to go! There is no latrine.", GOLD});
+                    sound(Sfx::Stolen, 0.6f);
                     break;
                 case EventType::BuildBroken:
                     burst(e.pos, 6, 18, rgb(0xD8B07A), rgb(0x5E3E2A), 2.4f, 0.6f, 2);
@@ -822,6 +857,10 @@ namespace Camp
 
         const int32_t bx = x + 51, bw = w - 56;
         drawText(mScreen, bx, y + 4, d.name, CREAM);
+        if (h.bushTime > 0)
+            drawText(mScreen, bx + textWidth(d.name) + 5, y + 4, "Bushes", RED);
+        else if (h.job != JobId::Count)
+            drawText(mScreen, bx + textWidth(d.name) + 5, y + 4, def(h.job).name, GOLD);
         std::string hp = std::to_string(int32_t(std::ceil(h.hp)));
         drawText(mScreen, x + w - 5 - textWidth(hp), y + 4, hp, SOFT);
         float part = h.hp / h.maxHp;
@@ -868,6 +907,117 @@ namespace Camp
         }
     }
 
+    void Client::giveJob(int32_t hero, JobId job)
+    {
+        Game& g = *mGame;
+        const bool leave = g.heroes[size_t(hero)].job == job;
+        g.assign(hero, leave ? JobId::Count : job);
+        // Hand the controls back, or the next click would call them away again
+        if (!leave && mSelected == hero)
+            mSelected = -1;
+        click();
+    }
+
+    void Client::jobPanel()
+    {
+        Game& g = *mGame;
+        const int32_t x = 6, y = 168, w = 146, row = 26;
+        panel(x, y, w, 14 + row * int32_t(JobId::Count), 215);
+        drawText(mScreen, x + 5, y + 4, "Camp jobs", SOFT);
+        const char keys[] = {'t', 'f', 'g', 'b'};
+        for (int32_t i = 0; i < int32_t(JobId::Count); i++)
+        {
+            const JobId id = JobId(i);
+            const JobDef& d = def(id);
+            const int32_t ry = y + 13 + i * row;
+            const bool done = g.job(id).done;
+            drawText(mScreen, x + 5, ry + 3, std::string(1, char(keys[i] - 32)), done ? SOFT : GOLD);
+            drawText(mScreen, x + 14, ry + 3, d.name, done ? SOFT : CREAM);
+
+            // How long the people at it still need
+            float rate = 0;
+            bool staffed = false;
+            for (const auto& h : g.heroes)
+                if (h.job == id)
+                {
+                    staffed = true;
+                    rate += g.jobRate(h, id);
+                }
+            std::string note;
+            if (done)
+                note = "";
+            else if (staffed && rate <= 0)
+                note = "Fire!";
+            else if (staffed)
+            {
+                float left = (1 - g.job(id).progress) * d.seconds;
+                if (id == JobId::Fence)
+                    left += float(std::max(0, g.fenceSections() - g.fenceStanding() - 1)) * d.seconds;
+                note = std::to_string(int32_t(std::ceil(left / rate))) + "s";
+            }
+            const int32_t bw = done ? 60 : 36;
+            mScreen.rect(x + 5, ry + 14, bw, 6, DARK);
+            mScreen.rect(x + 6, ry + 15, int32_t(float(bw - 2) * std::min(1.0f, g.jobProgress(id))), 4, done ? GREEN : GOLD);
+            if (hover(x, ry, 68, row))
+            {
+                auto lines = wrap(d.text, 180);
+                panel(x + w + 4, ry, 192, 20 + int32_t(lines.size()) * 10);
+                drawText(mScreen, x + w + 10, ry + 5, d.name, GOLD);
+                drawWrapped(mScreen, x + w + 10, ry + 16, 180, d.text, CREAM);
+                if (mInput.pressed)
+                    mTaken = true;
+            }
+            if (done)
+            {
+                drawText(mScreen, x + 74, ry + 8, "Done", GREEN);
+                continue;
+            }
+            if (!note.empty())
+                drawText(mScreen, x + 45, ry + 13, note, rate > 0 ? SOFT : RED);
+
+            for (int32_t n = 0; n < int32_t(g.heroes.size()) && n < 3; n++)
+            {
+                const Hero& h = g.heroes[size_t(n)];
+                const int32_t fx = x + 69 + n * 25, fy = ry + 1;
+                const bool on = h.job == id, can = g.canAssign(n, id), over = hover(fx, fy, 24, 24);
+                mScreen.blit(mArt.faces[size_t(h.id)], fx + 1, fy + 1, false, on || (over && can) ? 1.0f : can ? 0.7f : 0.25f);
+                mScreen.frame(fx, fy, 24, 24, on ? GOLD : over && can ? CREAM : DARK);
+                if (!over)
+                    continue;
+                const float skill = def(h.id).skill[size_t(i)];
+                std::string how = std::string(def(h.id).name) + (skill >= 2      ? ": twice as fast"
+                                                                 : skill > 1     ? ": good at this"
+                                                                 : skill <= 0.5f ? ": twice as slow"
+                                                                 : skill < 1     ? ": not a natural"
+                                                                                 : ": average");
+                panel(x + w + 4, fy, textWidth(how) + 12, 18);
+                drawText(mScreen, x + w + 10, fy + 5, how, skill > 1 ? GREEN : skill < 1 ? RED : CREAM);
+                if (mInput.pressed)
+                {
+                    mTaken = true;
+                    if (can)
+                        giveJob(n, id);
+                }
+            }
+
+            if (key(keys[i]))
+            {
+                // Whoever is picked, or else the best one without a job
+                int32_t who = mSelected;
+                if (who < 0)
+                    for (int32_t n = 0; n < int32_t(g.heroes.size()); n++)
+                    {
+                        const Hero& h = g.heroes[size_t(n)];
+                        if (h.job == JobId::Count && g.canAssign(n, id) &&
+                            (who < 0 || def(h.id).skill[size_t(i)] > def(g.heroes[size_t(who)].id).skill[size_t(i)]))
+                            who = n;
+                    }
+                if (who >= 0 && g.canAssign(who, id))
+                    giveJob(who, id);
+            }
+        }
+    }
+
     void Client::minimap()
     {
         const Game& g = *mGame;
@@ -907,6 +1057,8 @@ namespace Camp
         Game& g = *mGame;
         for (int32_t i = 0; i < int32_t(g.heroes.size()); i++)
             heroCard(i, 6 + i * 54);
+
+        jobPanel();
 
         // the clock
         const int32_t cw = 190, cx = WIDTH / 2 - cw / 2;
@@ -1049,16 +1201,22 @@ namespace Camp
             text = "Click where to use " + std::string(def(g.heroes[size_t(mAiming)].id).ability) + ".";
         else if (g.phase == Phase::Day && g.phaseTime < Game::DUSK_WARNING && distance(g.heroes[0].pos, g.campPos()) > 8)
             text = "It's getting dark. Go back to the tent!";
+        else if (g.phase == Phase::Day && g.phaseTime < 40 && !g.tentUp() &&
+                 std::none_of(g.heroes.begin(), g.heroes.end(), [](const Hero& h) { return h.job == JobId::Tent; }))
+            text = "The tent is still in its bag! Give someone the job.";
+        else if (g.day == 1 && g.phase == Phase::Day && mTip == 0 && !g.tentUp() &&
+                 std::all_of(g.heroes.begin(), g.heroes.end(), [](const Hero& h) { return h.job == JobId::Count; }))
+            text = "Camp jobs, on the left: tap a face to give that friend the job.";
         else if (g.day == 1 && g.phase == Phase::Day)
         {
             // One hint after another, each stays until it has been followed
-            const bool away = distance(g.heroes[0].pos, g.campPos()) > 6;
+            const bool away = std::any_of(g.heroes.begin(), g.heroes.end(), [&](const Hero& h) { return distance(h.pos, g.campPos()) > 6; });
             if (mTip == 0 && away)
                 mTip = 1;
             if (mTip == 1 && g.foodFound > 0)
                 mTip = 2;
             if (mTip == 0)
-                text = "Click to walk. Hold to keep walking.";
+                text = "Click to walk. Everyone without a job comes along.";
             else if (mTip == 1)
                 text = "Stop next to berries, mushrooms or bubbles in the water to gather food.";
             else
