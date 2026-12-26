@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <functional>
 #include <queue>
 #include <vector>
@@ -18,12 +19,14 @@ namespace FAGui
     class MenuScreen
     {
     protected:
-        enum class [[nodiscard]] DrawFunctionResult{
+        enum class [[nodiscard]] DrawFunctionResult
+        {
             executeAction,
             setActive,
             noAction,
         };
-        enum class [[nodiscard]] ActionResult{
+        enum class [[nodiscard]] ActionResult
+        {
             stopDrawing,
             continueDrawing,
         };
