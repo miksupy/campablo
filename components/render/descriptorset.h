@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <render/buffer.h>
 #include <string>
 #include <variant>
