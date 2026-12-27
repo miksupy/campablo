@@ -21,7 +21,9 @@ namespace Camp
                 FortThing,
                 SpotThing,
                 PickupThing,
-                TentThing
+                TentThing,
+                LatrineThing,
+                PotThing
             } kind;
             float depth;
             size_t index;
@@ -112,6 +114,10 @@ namespace Camp
             auto p = toScreen(pos);
             mScreen.ring(float(p.first), float(p.second), radius * 22.6f, radius * 11.3f, c);
         };
+        if (std::any_of(g.heroes.begin(), g.heroes.end(), [](const Hero& h) { return h.job == JobId::Fence; }))
+            for (const auto& t : g.fencePlan)
+                if (std::none_of(g.structures.begin(), g.structures.end(), [&](const Structure& s) { return s.tile == t; }))
+                    diamond(t, rgb(0xD8B07A, 60));
         for (const auto& z : g.hazards)
         {
             auto p = toScreen(z.pos);
@@ -176,7 +182,11 @@ namespace Camp
                 add(Thing::SpotThing, i, map.spots[i].pos, -0.1f);
         for (size_t i = 0; i < g.pickups.size(); i++)
             add(Thing::PickupThing, i, g.pickups[i].pos);
-        add(Thing::TentThing, 0, g.campPos(), 0.4f);
+        add(Thing::TentThing, 0, g.campPos(), g.tentUp() ? 0.4f : -0.6f);
+        add(Thing::LatrineThing, 0, g.job(JobId::Latrine).pos, g.job(JobId::Latrine).done ? 0.0f : -0.5f);
+        const bool cooking = g.job(JobId::Dinner).done || g.job(JobId::Dinner).progress > 0;
+        if (cooking && !g.fires.empty() && !(g.phase == Phase::Night && g.job(JobId::Dinner).done))
+            add(Thing::PotThing, 0, g.fires.front().pos, 0.3f);
         std::sort(things.begin(), things.end(), [](const Thing& a, const Thing& b) {
             return a.depth != b.depth ? a.depth < b.depth : a.kind != b.kind ? a.kind < b.kind : a.index < b.index;
         });
@@ -242,13 +252,44 @@ namespace Camp
                     break;
                 }
                 case Thing::TentThing: {
-                    const Sprite& s = g.tentHp < g.tentMaxHp * 0.4f ? mArt.tentBroken : mArt.tent;
+                    const float pitched = g.job(JobId::Tent).progress;
+                    const Sprite& s = !g.tentUp()                       ? mArt.tentStages[pitched < 0.3f ? 0 : pitched < 0.7f ? 1 : 2]
+                                      : g.tentHp < g.tentMaxHp * 0.4f ? mArt.tentBroken
+                                                                      : mArt.tent;
                     auto p = toScreen(g.campPos());
                     int32_t x = p.first - s.footX, y = p.second - s.footY + 8;
                     mScreen.ellipse(float(p.first), float(p.second) + 6, 42, 17, rgb(0x0C1020, 80));
                     mScreen.blit(s.image, x, y, false, covers(s, x, y, t.depth) ? 0.55f : 1.0f, mTentFlash > 0.12f ? rgb(0xFFFFFF) : 0);
                     if (night || g.tentHp < g.tentMaxHp)
                         bar(p.first, y - 6, 44, g.tentHp / g.tentMaxHp, rgb(0xE0803A));
+                    if (!g.tentUp() && pitched > 0)
+                        bar(p.first, y - 1, 44, pitched, rgb(0xFFD166));
+                    break;
+                }
+                case Thing::LatrineThing: {
+                    const Job& j = g.job(JobId::Latrine);
+                    const Sprite& s = j.done ? mArt.latrine : j.progress > 0.12f ? mArt.latrineHole : mArt.latrineSpot;
+                    auto p = toScreen(j.pos);
+                    int32_t x = p.first - s.footX, y = p.second - s.footY;
+                    if (j.done)
+                        shadow(p.first, p.second, 16);
+                    mScreen.blit(s.image, x, y, false, j.done && covers(s, x, y, t.depth) ? 0.55f : 1.0f);
+                    if (!j.done && j.progress > 0)
+                        bar(p.first, y - 5, 36, j.progress, rgb(0xFFD166));
+                    break;
+                }
+                case Thing::PotThing: {
+                    const Job& j = g.job(JobId::Dinner);
+                    auto p = toScreen(g.fires.front().pos);
+                    mScreen.blit(mArt.pot.image, p.first - mArt.pot.footX, p.second - mArt.pot.footY);
+                    if (g.fires.front().lit)
+                        for (int32_t i = 0; i < 3; i++)
+                        {
+                            float a = std::fmod(mClock * 0.5f + float(i) * 0.33f, 1.0f);
+                            mScreen.ellipse(float(p.first) + std::sin(a * 6 + float(i) * 2) * 4, float(p.second) - 20 - a * 20, 1.5f + a * 3, 1.5f + a * 2.5f, rgb(0xF4F0E8, uint32_t(130 * (1 - a))));
+                        }
+                    if (!j.done)
+                        bar(p.first, p.second - 40, 28, j.progress, rgb(0xFFD166));
                     break;
                 }
                 case Thing::FireThing: {
@@ -368,7 +409,8 @@ namespace Camp
                             drawTextCentred(mScreen, p.first, p.second - 38, "Help!", rgb(0xFF6B5E));
                         break;
                     }
-                    int32_t frame = h.attackAnim > 0 ? int32_t(Art::Attack) : h.moving ? int32_t(h.walked * 3.2f) % 4 : int32_t(Art::Idle);
+                    const bool swing = h.working && std::fmod(mClock * 1.8f + float(t.index) * 0.37f, 1.0f) < 0.45f;
+                    int32_t frame = h.attackAnim > 0 || swing ? int32_t(Art::Attack) : h.moving ? int32_t(h.walked * 3.2f) % 4 : int32_t(Art::Idle);
                     const bool back = h.facing.x + h.facing.y < -0.35f, flip = h.facing.x - h.facing.y < 0;
                     const Sprite& s = mArt.heroes[size_t(h.id)][back][frame];
                     int32_t x = flip ? p.first - (s.image.w - 1 - s.footX) : p.first - s.footX;
@@ -379,6 +421,8 @@ namespace Camp
                         mScreen.ellipse(float(p.first), float(p.second) + 3, 11, 4, rgb(0x9AD8E8, 150));
                     if (h.wet > 0.35f && std::fmod(mClock * 2 + float(t.index) * 0.4f, 1.0f) < 0.5f)
                         mScreen.rect(p.first - 7 + int32_t(t.index) * 4, p.second - 18 + int32_t(std::fmod(mClock * 2, 1.0f) * 20), 1, 3, rgb(0x8AD4FF));
+                    if (h.bushTime > 0 && !h.moving)
+                        drawTextCentred(mScreen, p.first, p.second - s.footY - 14, "Don't look!", rgb(0xFFD166));
                     if (h.hp < h.maxHp)
                         bar(p.first, p.second - s.footY - 4, 20, h.hp / h.maxHp, rgb(0x6CCB5F));
                     break;

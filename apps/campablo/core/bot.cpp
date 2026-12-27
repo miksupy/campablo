@@ -36,7 +36,31 @@ namespace Camp
         }
     }
 
-    void botPlay(Game& game)
+    /// Everyone pitches the tent. Then the best digger stays at the camp and does the rest.
+    static void giveJobs(Game& game)
+    {
+        int32_t keeper = 0;
+        for (int32_t i = 0; i < int32_t(game.heroes.size()); i++)
+        {
+            const Hero& h = game.heroes[size_t(i)];
+            if (h.job == JobId::Count && game.canAssign(i, JobId::Tent))
+                game.assign(i, JobId::Tent);
+            if (def(h.id).skill[size_t(JobId::Latrine)] > def(game.heroes[size_t(keeper)].id).skill[size_t(JobId::Latrine)])
+                keeper = i;
+        }
+        if (game.heroes[size_t(keeper)].job != JobId::Count)
+            return;
+        for (JobId id : {JobId::Dinner, JobId::Latrine, JobId::Fence})
+        {
+            if (game.canAssign(keeper, id))
+            {
+                game.assign(keeper, id);
+                return;
+            }
+        }
+    }
+
+    void botPlay(Game& game, bool jobs)
     {
         if (!game.offer.empty())
         {
@@ -57,14 +81,22 @@ namespace Camp
         if (int32_t(game.time * 4) == int32_t((game.time - double(Game::DT)) * 4) && game.time > 0.1)
             return;
 
+        useAbilities(game);
+        if (jobs && game.phase == Phase::Day)
+            giveJobs(game);
+
         std::vector<int32_t> all;
         Vec middle;
         for (int32_t i = 0; i < int32_t(game.heroes.size()); i++)
         {
+            if (game.heroes[size_t(i)].job != JobId::Count)
+                continue;
             all.push_back(i);
-            middle = middle + game.heroes[size_t(i)].pos * (1.0f / float(game.heroes.size()));
+            middle = middle + game.heroes[size_t(i)].pos;
         }
-        useAbilities(game);
+        if (all.empty())
+            return;
+        middle = middle * (1.0f / float(all.size()));
 
         // Help up whoever is down
         for (const auto& h : game.heroes)
@@ -130,7 +162,7 @@ namespace Camp
                 best = &s;
             }
         }
-        const Hero& leader = game.heroes[0];
+        const Hero& leader = game.heroes[size_t(all[0])];
         if (best && (leader.order == Order::None ? distance(best->pos, leader.pos) > 1.3f : distance(best->pos, leader.target) > 0.9f))
             game.orderMove(all, best->pos);
         else if (!best)

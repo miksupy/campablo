@@ -97,6 +97,8 @@ namespace Camp
         // on top of it
         void hud();
         void heroCard(int32_t index, int32_t y);
+        void jobPanel();
+        void giveJob(int32_t hero, JobId job);
         void minimap();
         void offerScreen();
         void dawnScreen();
@@ -117,7 +119,8 @@ namespace Camp
         std::pair<int32_t, int32_t> toScreen(Vec v) const;
         Vec toWorld(int32_t x, int32_t y) const;
         const Enemy* enemyUnderMouse() const;
-        std::vector<int32_t> selected() const;
+        std::vector<int32_t> selected() const; ///< whoever listens to orders. Everyone means everyone without a job.
+        Vec inView(Vec pos) const;             ///< pos, or the middle of the screen if that is out of sight
         void store();
 
         Platform& mPlatform;

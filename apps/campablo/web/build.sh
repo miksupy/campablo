@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../../.."
 
 emcc -std=c++17 -O3 -DNDEBUG \
     -Icomponents -Iapps/freeablo -Iextern/filesystem \
-    apps/campablo/core/{defs,game,map}.cpp \
+    apps/campablo/core/{defs,game,jobs,map}.cpp \
     apps/campablo/client/{art,canvas,client,platform_web,sound,world}.cpp \
     apps/freeablo/falevelgen/mst.cpp apps/freeablo/faworld/findpath.cpp \
     components/random/random.cpp components/serial/loader.cpp \

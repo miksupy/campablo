@@ -6,17 +6,17 @@ namespace Camp
     // clang-format off
     static const HeroDef heroes[] = {
         {"Aino", "Fire Starter", "Campfire", "Lights a new campfire, even in the rain. Burns whatever stands next to it.",
-         "It's fine. I've done this before.", 80, 11, 4.5f, 0.85f, 3.0f, 22, 0, 0},
+         "It's fine. I've done this before.", 80, 11, 4.5f, 0.85f, 3.0f, 22, 0, 0, {1, 1, 1, 1.5f}},
         {"Otto", "Navigator", "Bearings", "Everyone runs 50% faster and nearby enemies take 35% more damage for 7 seconds.",
-         "We're not lost. We're early.", 75, 10, 5.2f, 0.80f, 3.3f, 18, 0, 0},
+         "We're not lost. We're early.", 75, 10, 5.2f, 0.80f, 3.3f, 18, 0, 0, {1.5f, 1, 0.75f, 1}},
         {"Mikko", "Cook", "Hot Stew", "Heals everyone for 45 and dries them off. Costs 2 food.",
-         "Who touched my good pan?", 115, 17, 1.25f, 0.80f, 2.9f, 16, 2, 0},
+         "Who touched my good pan?", 115, 17, 1.25f, 0.80f, 2.9f, 16, 2, 0, {1, 2, 1, 1}},
         {"Jaska", "The One Who Forgot The Tent Poles", "Improvised Shelter", "Throws up a tarp fort that enemies attack instead. It keeps rain off.",
-         "I said I was sorry.", 150, 13, 1.25f, 0.90f, 2.7f, 20, 0, 0},
+         "I said I was sorry.", 150, 13, 1.25f, 0.90f, 2.7f, 20, 0, 0, {0.5f, 1, 2, 1.25f}},
         {"Veera", "Angler", "Big Cast", "Hooks every enemy in a line, hurts them and drags them in, stunned.",
-         "Shh. You'll scare the fish.", 85, 15, 5.6f, 1.15f, 3.0f, 14, 0, 3},
+         "Shh. You'll scare the fish.", 85, 15, 5.6f, 1.15f, 3.0f, 14, 0, 3, {1, 1.5f, 1, 1}},
         {"Eetu", "The One Who Brought A Guitar", "That One Song", "Nobody can bear it. Stuns everything nearby for 3 seconds.",
-         "Anyway, here's another one.", 95, 9, 3.6f, 0.65f, 3.0f, 19, 0, 7},
+         "Anyway, here's another one.", 95, 9, 3.6f, 0.65f, 3.0f, 19, 0, 7, {1, 1, 0.75f, 1.5f}},
     };
 
     static const EnemyDef enemies[] = {
@@ -55,11 +55,18 @@ namespace Camp
         {"Tin cans", "Stuns the first intruder on foot. Resets.", 4, 30},
     };
 
+    static const JobDef jobs[] = {
+        {"Tent", "Until it stands it keeps nobody dry, and attacks on it hurt twice as much.", 22, 1.7f},
+        {"Dinner", "Needs a burning fire. A hot meal heals everyone and makes them hit 15% harder all night.", 16, 1.1f},
+        {"Latrine", "Hard ground, long job. Rain softens it. Without one, people wander off at night.", 60, 1.0f},
+        {"Fence", "Puts logs around the camp one by one, and replaces broken ones. Costs no food.", 2.5f, 1.2f},
+    };
+
     static const BiomeDef biomes[] = {
-        {"Berry Woods", "Plenty of berries. The bears know."},
-        {"Reedy Marsh", "Good fishing, wet feet, mosquitoes."},
-        {"Gull Rocks", "Two lost coolers. Gulls want your lunch."},
-        {"Wreck Cove", "Three lost coolers, and their owners."},
+        {"Berry Woods", "Plenty of berries. The bears know.", 1},
+        {"Reedy Marsh", "Good fishing, wet feet, mosquitoes.", 0.7f},
+        {"Gull Rocks", "Two lost coolers. Gulls want your lunch.", 1.35f},
+        {"Wreck Cove", "Three lost coolers, and their owners.", 0.85f},
     };
     // clang-format on
 
@@ -75,6 +82,7 @@ namespace Camp
     const BoonDef& def(BoonId id) { return lookup(boons, id); }
     const BuildDef& def(BuildId id) { return lookup(builds, id); }
     const BiomeDef& def(BiomeId id) { return lookup(biomes, id); }
+    const JobDef& def(JobId id) { return lookup(jobs, id); }
 
     const char* nightName(int32_t day)
     {

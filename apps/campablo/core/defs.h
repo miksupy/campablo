@@ -16,6 +16,24 @@ namespace Camp
         Count
     };
 
+    /// Work around the camp. Every day it all has to be done again.
+    enum class JobId : int32_t
+    {
+        Tent,
+        Dinner,
+        Latrine,
+        Fence,
+        Count
+    };
+
+    struct JobDef
+    {
+        const char* name;
+        const char* text;
+        float seconds; ///< for one friend of average skill. The fence counts this for every section.
+        float reach;   ///< how close to stand, in tiles
+    };
+
     struct HeroDef
     {
         const char* name;
@@ -31,6 +49,7 @@ namespace Camp
         float cooldown;
         int32_t foodCost;
         int32_t badgesNeeded;
+        float skill[size_t(JobId::Count)]; ///< how fast they work, 1 is average
     };
 
     enum class EnemyId : int32_t
@@ -118,6 +137,7 @@ namespace Camp
     {
         const char* name;
         const char* text;
+        float digging; ///< how much longer a hole takes here
     };
 
     const HeroDef& def(HeroId id);
@@ -125,6 +145,7 @@ namespace Camp
     const BoonDef& def(BoonId id);
     const BuildDef& def(BuildId id);
     const BiomeDef& def(BiomeId id);
+    const JobDef& def(JobId id);
 
     constexpr int32_t DAYS = 5;
     const char* nightName(int32_t day);

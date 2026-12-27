@@ -38,6 +38,22 @@ The run ends when everyone is down or the tent is destroyed. Badges carry over b
 - **Wet gear slows you down.** Rain and shallow water soak you, tents and fires keep you dry.
 - **Ghosts are only solid in firelight.** In the dark they take half damage.
 
+## Camp jobs
+
+Every campsite starts with the tent in its bag. A friend with a job stays at the camp and works, everyone else follows
+the player's orders. More hands make a job go faster, and progress stays when someone leaves. At dusk everyone drops
+their tools, but can be sent back.
+
+| Job | One average friend | What it does |
+|-----|--------------------|--------------|
+| Tent | 22 s | Until it stands it gives no shelter, takes double damage, and the night's rest heals less |
+| Dinner | 16 s, needs a burning fire | Heals everyone at dusk, 15% more damage all night |
+| Latrine | 60 s, longer in rock, shorter in marsh or rain | Without one, a friend walks off into the bushes now and then at night |
+| Fence | 2.5 s for each section | A ring of logs that costs no food. Broken sections can be replaced |
+
+Each friend is better or worse at some of it: the Cook cooks twice as fast, and The One Who Forgot The Tent Poles is
+slow with the tent but digs twice as fast. A day is 100 seconds, so there is not enough time to do it all alone.
+
 ## Structure
 
 - `apps/campablo/core`: all rules, no drawing and no platform code. Fixed time step and a seeded generator.

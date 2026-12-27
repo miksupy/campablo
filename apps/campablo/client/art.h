@@ -34,9 +34,12 @@ namespace Camp
         Sprite heroes[size_t(HeroId::Count)][2][HeroFrames]; ///< facing the viewer, facing away
         Sprite fallen[size_t(HeroId::Count)];
         Bitmap portraits[size_t(HeroId::Count)];
+        Bitmap faces[size_t(HeroId::Count)]; ///< the portraits at half size
         std::vector<Sprite> enemies[size_t(EnemyId::Count)]; ///< walking frames, then one attack frame
         std::vector<Sprite> pines, birches, rocks;
         Sprite stump, reeds, flowers[2];
+        Sprite tentStages[3]; ///< on the ground, first pole, nearly there
+        Sprite latrineSpot, latrineHole, latrine, pot;
         Sprite tent, tentBroken, cooler, coolerOpen, berries, berriesPicked, mushrooms, fireLogs, fence, citronella, cans, fort, foodDrop, ship;
         Bitmap foodIcon, sunIcon, moonIcon, rainIcon, boonIcons[size_t(BoonId::Count)];
     };

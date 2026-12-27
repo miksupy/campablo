@@ -5,6 +5,7 @@ add_library(campablo_core
     core/bot.cpp core/bot.h
     core/defs.cpp core/defs.h
     core/game.cpp core/game.h
+    core/jobs.cpp
     core/map.cpp core/map.h
     ../freeablo/falevelgen/mst.cpp ../freeablo/falevelgen/mst.h
     ../freeablo/faworld/findpath.cpp ../freeablo/faworld/findpath.h)

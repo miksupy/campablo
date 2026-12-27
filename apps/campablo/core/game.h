@@ -43,6 +43,11 @@ namespace Camp
         float repath = 0;
         Vec manual; ///< keyboard movement, a direction
 
+        JobId job = JobId::Count; ///< Count is no job
+        bool working = false;     ///< at it right now, not on the way there
+        float bushTime = 0;       ///< caught short: seconds still to spend in the bushes
+        Vec bush;
+
         // for the renderer
         float walked = 0, attackAnim = 0, hurtAnim = 0;
         bool moving = false;
@@ -84,12 +89,20 @@ namespace Camp
         float rainproof = 0;
     };
 
+    struct Job
+    {
+        Vec pos;
+        float progress = 0; ///< 0 to 1. For the fence, of the section being built.
+        bool done = false;
+    };
+
     struct Structure
     {
         BuildId type = BuildId::Fence;
         Misc::Point tile;
         float hp = 0, maxHp = 0;
         float cooldown = 0;
+        bool homemade = false; ///< built by hand, so there is no food to get back
     };
 
     struct Fort
@@ -152,6 +165,8 @@ namespace Camp
         Ability,
         Build,
         BuildBroken,
+        JobDone, ///< id is the job
+        CaughtShort,
         TentHit,
         Slam,
         Roar,
@@ -182,6 +197,7 @@ namespace Camp
         static constexpr float CITRONELLA_RADIUS = 3.0f;
         static constexpr float BUILD_RADIUS = 8.0f;
         static constexpr float DUSK_WARNING = 20.0f;
+        static constexpr float DAY_LENGTH = 100.0f;
 
         Game(uint32_t seed, const std::vector<HeroId>& party);
 
@@ -196,6 +212,9 @@ namespace Camp
         bool canBuild(BuildId what, Misc::Point tile) const;
         bool build(BuildId what, Misc::Point tile);
         void skipToNight();
+        /// Give a friend a job. JobId::Count takes them off it. Any other order does too.
+        void assign(int32_t hero, JobId job);
+        bool canAssign(int32_t hero, JobId job) const;
 
         // Picking a trick. The world stands still while there is an offer.
         bool isPaused() const { return !offer.empty() || phase == Phase::Dawn || phase == Phase::Won || phase == Phase::Lost; }
@@ -211,6 +230,13 @@ namespace Camp
         void nextDay(size_t route);
 
         // Questions
+        const Job& job(JobId id) const { return jobs[size_t(id)]; }
+        /// Work done by one friend in a second. 0 if something is in the way, like a dead fire.
+        float jobRate(const Hero& hero, JobId id) const;
+        float jobProgress(JobId id) const; ///< the whole job, 0 to 1
+        bool tentUp() const { return job(JobId::Tent).done; }
+        int32_t fenceSections() const { return int32_t(fencePlan.size()); }
+        int32_t fenceStanding() const;
         int32_t stacks(BoonId id) const { return boons[size_t(id)]; }
         bool isLit(Vec pos) const; ///< in the light of a fire or a citronella torch
         bool isSheltered(Vec pos) const;
@@ -229,6 +255,8 @@ namespace Camp
         void setRain(bool on, float duration);
         void damageHero(Hero& hero, float amount);
         void damageEnemy(Enemy& enemy, float amount);
+        void damageTent(float amount);
+        void finishJob(JobId id);
 
         Phase phase = Phase::Day;
         int32_t day = 1;
@@ -237,6 +265,7 @@ namespace Camp
         double time = 0;
         int32_t food = 8;
         bool hungry = false;
+        bool wellFed = false; ///< had a hot dinner tonight
         bool raining = false;
         float weatherTimer = 0;
         float tentHp = 0, tentMaxHp = 0;
@@ -248,6 +277,8 @@ namespace Camp
         std::vector<Enemy> enemies;
         std::vector<Fire> fires;
         std::vector<Structure> structures;
+        std::array<Job, size_t(JobId::Count)> jobs{};
+        std::vector<Misc::Point> fencePlan; ///< where the fence job puts its logs
         std::vector<Fort> forts;
         std::vector<Shot> shots;
         std::vector<Hazard> hazards;
@@ -278,6 +309,13 @@ namespace Camp
         void updateFires();
         void updateHero(Hero& hero);
         void updateSpots();
+        void planJobs();
+        void updateJobs();
+        void updateBushes();
+        /// @return the closest fence section that is still missing, or null
+        const Misc::Point* nextSection(Vec from) const;
+        void serveDinner();
+        bool work(Hero& hero, float speed); ///< @return false if there is nothing to do
         void updateEnemy(Enemy& enemy);
         void updateBearCaptain(Enemy& enemy);
         void updateKraken(Enemy& enemy);
@@ -307,6 +345,7 @@ namespace Camp
         int32_t mNextId = 1;
         float mFoodFraction = 0;
         int32_t mTricksBought = 0;
+        float mBushTimer = 0;
         std::vector<Wave> mWaves;
         std::vector<Enemy> mSpawned; ///< spawned during the enemy update, added after it
         bool mUpdatingEnemies = false;
