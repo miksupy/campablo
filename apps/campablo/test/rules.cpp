@@ -302,6 +302,93 @@ TEST(Run, isTheSameForTheSameSeed)
     EXPECT_FLOAT_EQ(a.heroes[0].pos.x, b.heroes[0].pos.x);
 }
 
+namespace
+{
+    /// One enemy that starts next to a trap by the tent and walks across it at night
+    struct Trapped : Quiet
+    {
+        int32_t id = 0;
+        float hp = 0, stun = 0;
+        Trapped(BuildId trap, EnemyId type)
+        {
+            sendAway();
+            finishJob(JobId::Latrine);
+            startNight();
+            food = 99;
+            Misc::Point tile = map->camp + Misc::Point(3, 0);
+            EXPECT_TRUE(build(trap, tile));
+            Enemy& e = spawn(type, Vec::centreOf(tile) + Vec{2.5f, 0});
+            e.awake = true;
+            id = e.id;
+            hp = e.hp;
+            for (int32_t i = 0; i < 60 * 4; i++)
+            {
+                step();
+                if (const Enemy* now = findEnemy(id))
+                    stun = std::max(stun, now->stun);
+            }
+        }
+    };
+}
+
+TEST(Traps, tinCansStunWhateverWalks)
+{
+    for (EnemyId type : {EnemyId::Raccoon, EnemyId::Bear, EnemyId::BearCaptain})
+    {
+        Trapped t(BuildId::TinCans, type);
+        EXPECT_GT(t.stun, 0.9f) << def(type).name;
+        ASSERT_TRUE(t.findEnemy(t.id));
+        EXPECT_LT(t.findEnemy(t.id)->hp, t.hp) << def(type).name;
+    }
+    for (EnemyId type : {EnemyId::Gull, EnemyId::GhostPirate})
+        EXPECT_FLOAT_EQ(Trapped(BuildId::TinCans, type).stun, 0) << def(type).name;
+}
+
+TEST(Traps, tinCansResetAndWorkAgain)
+{
+    Trapped t(BuildId::TinCans, EnemyId::Bear);
+    t.enemies.clear();
+    t.run(7);
+    t.events.clear();
+    t.spawn(EnemyId::Bear, Vec::centreOf(t.structures[0].tile)).awake = true;
+    t.run(1);
+    EXPECT_TRUE(t.saw(EventType::Stun));
+}
+
+TEST(Traps, citronellaKillsMosquitoesAndLightsUpGhosts)
+{
+    Trapped t(BuildId::Citronella, EnemyId::Mosquito);
+    EXPECT_FALSE(t.findEnemy(t.id));
+
+    Trapped g(BuildId::Citronella, EnemyId::GhostPirate);
+    g.fires.clear();
+    EXPECT_TRUE(g.isLit(Vec::centreOf(g.structures[0].tile) + Vec{2, 0}));
+}
+
+TEST(Traps, aFenceIsBrokenEvenWithSomeoneRightBehindIt)
+{
+    Quiet g({HeroId::Cook});
+    g.finishJob(JobId::Latrine);
+    g.startNight();
+    Structure fence;
+    fence.type = BuildId::Fence;
+    fence.hp = fence.maxHp = 90;
+    fence.tile = g.map->camp + Misc::Point(3, 0);
+    g.structures.push_back(fence);
+    // Too far to be hit, too close to walk around
+    const Vec at = Vec::centreOf(fence.tile);
+    Enemy& bear = g.spawn(EnemyId::Bear, at + Vec{0.6f, 0});
+    bear.awake = true;
+    bear.maxHp = bear.hp = 100000;
+    for (int32_t i = 0; i < 60 * 15 && !g.structures.empty(); i++)
+    {
+        g.heroes[0].hp = g.heroes[0].maxHp;
+        g.heroes[0].pos = g.heroes[0].anchor = at - Vec{0.75f, 0};
+        g.step();
+    }
+    EXPECT_TRUE(g.structures.empty());
+}
+
 TEST(Jobs, takeTimeAndGoFasterTogether)
 {
     auto secondsToPitch = [](size_t workers) {

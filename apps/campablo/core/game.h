@@ -195,9 +195,10 @@ namespace Camp
         static constexpr float FIRE_HEAL_RADIUS = 3.0f;
         static constexpr float FIRE_LIGHT_RADIUS = 4.6f;
         static constexpr float CITRONELLA_RADIUS = 3.0f;
+        static constexpr float CANS_TRIP_RADIUS = 1.6f, CANS_STUN_RADIUS = 2.4f;
         static constexpr float BUILD_RADIUS = 8.0f;
         static constexpr float DUSK_WARNING = 20.0f;
-        static constexpr float DAY_LENGTH = 100.0f;
+        static constexpr float DAY_LENGTH = 200.0f;
 
         Game(uint32_t seed, const std::vector<HeroId>& party);
 

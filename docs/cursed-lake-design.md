@@ -5,7 +5,7 @@ A group of friends sets off on an ordinary camping trip. The lake turns out to b
 ## Intent
 
 A short, funny roguelite built on this repository. By day you explore and gather food, at night you defend the
-tent. One run is five days and takes about 15 minutes.
+tent. One run is five days and takes about 25 minutes.
 
 ## Approaches considered
 
@@ -52,7 +52,7 @@ their tools, but can be sent back.
 | Fence | 2.5 s for each section | A ring of logs that costs no food. Broken sections can be replaced |
 
 Each friend is better or worse at some of it: the Cook cooks twice as fast, and The One Who Forgot The Tent Poles is
-slow with the tent but digs twice as fast. A day is 100 seconds, so there is not enough time to do it all alone.
+slow with the tent but digs twice as fast. A day is 200 seconds.
 
 ## Structure
 

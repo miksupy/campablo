@@ -52,7 +52,7 @@ namespace Camp
     static const BuildDef builds[] = {
         {"Log fence", "Blocks anything on foot.", 3, 90},
         {"Citronella", "Hurts bugs, lights up ghosts. Rain can't touch it.", 5, 40},
-        {"Tin cans", "Stuns the first intruder on foot. Resets.", 4, 30},
+        {"Tin cans", "Stuns whoever walks into it. Not ghosts. Resets.", 4, 30},
     };
 
     static const JobDef jobs[] = {

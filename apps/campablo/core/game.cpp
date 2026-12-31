@@ -682,7 +682,7 @@ namespace Camp
         e.pos = e.home = pos;
         float growth = float(day - 1);
         float night = nightFactor();
-        e.maxHp = d.maxHp * (d.boss ? 1.0f : (1 + 0.28f * growth) * (1 + 0.25f * night));
+        e.maxHp = d.maxHp * (d.boss ? 1.0f : (1 + 0.36f * growth) * (1 + 0.25f * night));
         e.hp = e.maxHp;
         e.damage = d.damage * (d.boss ? 1.0f : 1 + 0.16f * growth) * (1 + 0.35f * night);
         e.speed = d.speed * (1 + 0.15f * night);
@@ -1362,7 +1362,13 @@ namespace Camp
                 e.pos = e.pos + dir * std::min(speed, distance(to, e.pos));
             }
             else if (distance(e.pos, to) < 1.5f)
-                slide(e.pos, (to - e.pos).normalised() * speed, true);
+            {
+                Vec dir = (to - e.pos).normalised();
+                slide(e.pos, dir * speed, true);
+                // Sliding along nothing counts as standing still
+                if (distance(e.pos, before) < speed * 0.1f)
+                    blockedBy = fenceAt((e.pos + dir * 0.7f).tile());
+            }
             else
                 followPath(e.pos, e.path, e.repath, to, speed, true, &blockedBy);
         };
@@ -1645,17 +1651,18 @@ namespace Camp
             {
                 bool tripped = false;
                 for (const auto& e : enemies)
-                    tripped = tripped || (e.hp > 0 && !def(e.type).flies && e.speed > 0 && !(e.type == EnemyId::Pike) && distance(e.pos, pos) < 0.9f);
+                    tripped = tripped || (e.hp > 0 && !def(e.type).flies && e.speed > 0 && !(e.type == EnemyId::Pike) && distance(e.pos, pos) < CANS_TRIP_RADIUS);
                 if (tripped)
                 {
-                    s.cooldown = 8;
+                    s.cooldown = 6;
                     emit(EventType::Stun, pos);
                     for (auto& e : enemies)
                     {
-                        if (distance(e.pos, pos) < 1.8f && !def(e.type).ghost)
+                        if (distance(e.pos, pos) < CANS_STUN_RADIUS && !def(e.type).ghost)
                         {
                             e.stun = std::max(e.stun, def(e.type).boss ? 1.0f : 2.5f);
-                            damageEnemy(e, 10);
+                            e.windup = 0;
+                            damageEnemy(e, 15);
                         }
                     }
                 }

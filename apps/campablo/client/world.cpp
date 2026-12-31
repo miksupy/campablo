@@ -333,6 +333,8 @@ namespace Camp
                     auto p = toScreen(Vec::centreOf(s.tile));
                     if (s.type == BuildId::Citronella)
                         groundRing(Vec::centreOf(s.tile), Game::CITRONELLA_RADIUS, rgb(0x7AF0B8, 45));
+                    if (s.type == BuildId::TinCans && s.cooldown <= 0)
+                        groundRing(Vec::centreOf(s.tile), Game::CANS_TRIP_RADIUS, rgb(0xE8E0D0, 45));
                     shadow(p.first, p.second, 12);
                     mScreen.blit(pic.image, p.first - pic.footX, p.second - pic.footY, false, s.type == BuildId::TinCans && s.cooldown > 0 ? 0.5f : 1.0f);
                     if (s.hp < s.maxHp)
