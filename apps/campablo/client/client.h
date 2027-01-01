@@ -98,6 +98,7 @@ namespace Camp
         void hud();
         void heroCard(int32_t index, int32_t y);
         void jobPanel();
+        void campPanel();
         void giveJob(int32_t hero, JobId job);
         void minimap();
         void offerScreen();
@@ -119,6 +120,7 @@ namespace Camp
         std::pair<int32_t, int32_t> toScreen(Vec v) const;
         Vec toWorld(int32_t x, int32_t y) const;
         const Enemy* enemyUnderMouse() const;
+        Misc::Point campTile() const; ///< the best place for the tent near the mouse, fingers are not that exact
         std::vector<int32_t> selected() const; ///< whoever listens to orders. Everyone means everyone without a job.
         Vec inView(Vec pos) const;             ///< pos, or the middle of the screen if that is out of sight
         void store();
@@ -144,6 +146,7 @@ namespace Camp
         float mShake = 0;
         int32_t mSelected = -1; ///< -1 is everyone
         int32_t mPlacing = -1;  ///< the BuildId that is being placed
+        bool mCamping = false;  ///< choosing where the tent goes
         int32_t mAiming = -1;   ///< the hero whose ability needs a target
         bool mPaused = false;
         bool mFirstHelp = false; ///< help is shown before the very first trip

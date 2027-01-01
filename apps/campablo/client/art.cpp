@@ -81,16 +81,28 @@ namespace Camp
             b.ellipse(x + 0.5f, y, 1.5f, 1.5f, rgb(0x3A2018));
         }
 
-        Sprite drawHero(HeroId id, int32_t frame, bool back)
+        /// The big one: mat on top, mug on the side
+        void drawPack(Bitmap& b, float x, float y, Colour pack, bool back)
+        {
+            const float w = back ? 8.0f : 6.0f;
+            b.poly({{x - w, y - 9}, {x + w, y - 9}, {x + w + 1, y + 7}, {x - w - 1, y + 7}}, pack);
+            b.rect(int32_t(x - w) + 1, int32_t(y) - 1, int32_t(w * 2) - 2, 1, scale(pack, 0.6f));
+            b.rect(int32_t(x - w) + 2, int32_t(y) + 1, int32_t(w * 2) - 4, 4, scale(pack, 1.25f));
+            b.line(x - w, y - 11, x + w, y - 11, 5, rgb(0x5A9A7A));
+            b.rect(int32_t(x) - 1, int32_t(y) - 14, 2, 6, rgb(0x2E5A48));
+            b.ball(x - w - 1, y + 4, 2, 2.4f, rgb(0xC0C8D4));
+        }
+
+        Sprite drawHero(HeroId id, int32_t frame, bool back, bool loaded = false)
         {
             const Look& l = look(id);
-            Sprite s{Bitmap(38, 42), 17, 38};
+            Sprite s{loaded ? Bitmap(46, 42) : Bitmap(38, 42), loaded ? 23 : 17, 38};
             Bitmap& b = s.image;
             const bool walking = frame < Art::Idle;
             const float swing = !walking ? 0.0f : frame == 0 ? -3.0f : frame == 2 ? 3.0f : 0.0f;
             const float bob = walking && frame % 2 == 1 ? -1.0f : 0.0f;
             const bool attack = frame == Art::Attack;
-            const float cx = 17, lean = attack ? 1.5f : 0.0f;
+            const float cx = loaded ? 23.0f : 17.0f, lean = attack ? 1.5f : 0.0f;
 
             // legs and boots
             b.line(cx - 2.5f, 29, cx - 2.5f + swing, 35, 3.6f, scale(l.trousers, 0.85f));
@@ -103,7 +115,9 @@ namespace Camp
 
             // backpack
             const Colour pack = id == HeroId::TentPoles ? rgb(0xC0503A) : rgb(0x7A5A3C);
-            if (!back)
+            if (!back && loaded)
+                drawPack(b, cx - 8, ty - 2, pack, false);
+            else if (!back)
                 b.ball(cx - 5.5f, ty - 1, 4, id == HeroId::TentPoles ? 7.5f : 5.5f, pack);
             if (back)
                 drawHeld(b, id, handX, handY, attack);
@@ -128,7 +142,9 @@ namespace Camp
                 b.line(cx - 3, ty - 6, cx + 1, ty + 1, 1, rgb(0x2A2030));
                 b.ball(cx + 1.5f, ty + 1.5f, 2, 2, rgb(0xE9C860)); // compass
             }
-            if (back)
+            if (back && loaded)
+                drawPack(b, cx, ty, pack, true);
+            else if (back)
             {
                 b.ball(cx, ty, 5.5f, id == HeroId::TentPoles ? 8.0f : 6.0f, pack);
                 b.rect(int32_t(cx) - 5, int32_t(ty) - 5, 10, 3, scale(pack, 1.35f)); // sleeping mat
@@ -894,7 +910,10 @@ namespace Camp
             HeroId id = HeroId(i);
             for (int32_t back = 0; back < 2; back++)
                 for (int32_t f = 0; f < HeroFrames; f++)
+                {
                     heroes[i][back][f] = drawHero(id, f, back != 0);
+                    loaded[i][back][f] = drawHero(id, f, back != 0, true);
+                }
             fallen[i] = {heroes[i][0][Idle].image.rotated(), 21, 26};
             portraits[i] = drawPortrait(id);
             faces[i] = Bitmap(PORTRAIT / 2, PORTRAIT / 2);
@@ -1003,6 +1022,11 @@ namespace Camp
                 b.poly({{x - 2.6f, 10.0f + float(i % 2) * 2}, {x + 2.6f, 10.0f + float(i % 2) * 2}, {x, 4}}, rgb(0xD8B07A));
             }
             b.line(3, 21, 31, 19, 3, rgb(0x5E3E2A));
+        });
+        packs = small(52, 32, 26, 24, [](Bitmap& b) {
+            drawPack(b, 12, 18, rgb(0x7A5A3C), false);
+            drawPack(b, 40, 18, rgb(0x4A6A9A), false);
+            drawPack(b, 26, 22, rgb(0xC0503A), false);
         });
         // The hole, from "about here" to a proper little house
         auto spade = [](Bitmap& b, float x, float y) {

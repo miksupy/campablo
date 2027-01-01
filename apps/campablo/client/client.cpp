@@ -75,13 +75,14 @@ namespace Camp
         mUnlocked.clear();
         mSelected = -1;
         mPlacing = mAiming = -1;
+        mCamping = false;
         mParticles.clear();
         mFloaters.clear();
         mStepTime = 0;
         mTip = 0;
         mCamReady = false;
         mGroundOf = nullptr;
-        banner("Day 1", "Find food. Be back at the tent before dark.", GOLD);
+        banner("Day 1", "Find a good place to camp.", GOLD);
     }
 
     void Client::finishRun()
@@ -254,7 +255,7 @@ namespace Camp
             {&mArt.fireLogs.image, {"Fires heal and dry you", "Rain puts them out. Stand still next to a dead fire to light it again."}},
             {&mArt.rainIcon, {"Wet gear slows you down", "Rain and shallow water soak you. The tent and fires keep you dry."}},
             {&mArt.foodDrop.image, {"Food is money", "Gather it by day. It buys defences, and everyone eats one at dusk."}},
-            {&mArt.latrineHole.image, {"A camp is work", "Give friends jobs by tapping their faces. The tent, dinner, latrine and fence all take time."}},
+            {&mArt.packs.image, {"Choose where to camp", "Lake, woods or open ground. Then tap faces to give friends the camp jobs. They take time."}},
             {&mArt.moonIcon, {"Night makes enemies stronger", "Defend the tent until dawn. If it falls, or all of you do, the trip is over."}},
             {&mArt.enemies[size_t(EnemyId::GhostPirate)][0].image, {"Ghosts are solid in firelight", "In the dark they only take half damage."}},
             {&mArt.cooler.image, {"Open lost coolers", "Each one holds food and a camp trick that lasts all trip."}},
@@ -272,7 +273,7 @@ namespace Camp
                                      {"1 2 3, Tab", "pick a friend, pick everyone"},
                                      {"T F G B", "tent, dinner, latrine, fence"},
                                      {"Q E R", "abilities"},
-                                     {"Z X C", "build defences"},
+                                     {"V, Z X C", "make camp, build defences"},
                                      {"W A S D or arrows", "walk"},
                                      {"Esc, M", "pause, sound"}};
         for (int32_t i = 0; i < 7; i++)
@@ -373,8 +374,11 @@ namespace Camp
         const bool overlay = mPaused || mGame->isPaused();
         if (key(27))
         {
-            if (mPlacing >= 0 || mAiming >= 0)
+            if (mPlacing >= 0 || mAiming >= 0 || mCamping)
+            {
                 mPlacing = mAiming = -1;
+                mCamping = false;
+            }
             else if (!mGame->isPaused())
                 mPaused = !mPaused;
         }
@@ -412,10 +416,11 @@ namespace Camp
         float cx = (middle.x - middle.y) * 16, cy = (middle.x + middle.y) * 8 - 10;
         if (mGame->phase == Phase::Night && mGame->day == DAYS)
         {
-            // Keep the kraken in view
             Vec k = Vec::centreOf(mGame->map->krakenPos);
-            cx += ((k.x - k.y) * 16 - cx) * 0.35f;
-            cy += ((k.x + k.y) * 8 - 60 - cy) * 0.35f;
+            // Keep the kraken in view, unless the camp is far from the lake
+            const float pull = 0.35f * std::clamp((20 - distance(middle, k)) / 6, 0.0f, 1.0f);
+            cx += ((k.x - k.y) * 16 - cx) * pull;
+            cy += ((k.x + k.y) * 8 - 60 - cy) * pull;
         }
         float k = mCamReady ? std::min(1.0f, dt * 5) : 1.0f;
         mCamX += (cx - mCamX) * k;
@@ -475,6 +480,27 @@ namespace Camp
         return {(sx + sy) / 2, (sy - sx) / 2};
     }
 
+    Misc::Point Client::campTile() const
+    {
+        const Vec mouse = toWorld(mInput.mouseX, mInput.mouseY);
+        Misc::Point best = mouse.tile();
+        if (mGame->canMakeCamp(best))
+            return best;
+        float nearest = 2.5f;
+        for (int32_t y = -3; y <= 3; y++)
+            for (int32_t x = -3; x <= 3; x++)
+            {
+                Misc::Point p = mouse.tile() + Misc::Point(x, y);
+                float d = distance(Vec::centreOf(p), mouse);
+                if (d < nearest && mGame->canMakeCamp(p))
+                {
+                    nearest = d;
+                    best = p;
+                }
+            }
+        return best;
+    }
+
     const Enemy* Client::enemyUnderMouse() const
     {
         const Enemy* best = nullptr;
@@ -512,6 +538,11 @@ namespace Camp
             if (key(buildKeys[i]))
                 mPlacing = mPlacing == i ? -1 : i;
 
+        if (g.campMade || g.phase != Phase::Day)
+            mCamping = false;
+        else
+            mPlacing = -1;
+
         // Abilities: a key casts at the mouse, a button first asks where
         const char abilityKeys[] = {'q', 'e', 'r'};
         for (int32_t i = 0; i < int32_t(g.heroes.size()) && i < 3; i++)
@@ -536,9 +567,10 @@ namespace Camp
         if (steer.length() > 0 && !busy)
             g.steer(who, steer);
 
-        if (mInput.right && (mPlacing >= 0 || mAiming >= 0))
+        if (mInput.right && (mPlacing >= 0 || mAiming >= 0 || mCamping))
         {
             mPlacing = mAiming = -1;
+            mCamping = false;
             return;
         }
 
@@ -549,6 +581,17 @@ namespace Camp
         {
             g.useAbility(mAiming, mouse);
             mAiming = -1;
+            return;
+        }
+        if (pressed && mCamping)
+        {
+            if (g.makeCamp(campTile()))
+                mCamping = false;
+            else
+            {
+                mFloaters.push_back({mouse, 0, g.map->canCamp(mouse.tile()) ? "Walk closer first" : "No room for a tent here", RED});
+                click();
+            }
             return;
         }
         if (pressed && mPlacing >= 0)
@@ -720,6 +763,14 @@ namespace Camp
                 }
                 case EventType::Build:
                     burst(e.pos, 2, 10, rgb(0xD8B07A), rgb(0x7A5034), 1.4f, 0.4f, 2);
+                    sound(Sfx::Build);
+                    break;
+                case EventType::CampMade:
+                    if (e.value > 0)
+                        mFloaters.push_back({inView(e.pos), 0, "Too dark to go on. We camp here!", RED});
+                    else
+                        banner("This is the place", "Backpacks off! Give everyone a job.", GOLD);
+                    burst(e.pos, 4, 30, rgb(0xE8D8B8), rgb(0x8A7A58), 2.4f, 0.7f, 2);
                     sound(Sfx::Build);
                     break;
                 case EventType::JobDone: {
@@ -918,9 +969,27 @@ namespace Camp
         click();
     }
 
+    void Client::campPanel()
+    {
+        const int32_t x = 6, y = 168, w = 146;
+        panel(x, y, w, 84, 215);
+        drawText(mScreen, x + 6, y + 6, "Backpacks on", GOLD);
+        drawWrapped(mScreen, x + 6, y + 18, w - 12, "Walk to a place you like and put up the camp.", CREAM);
+        const Site site = mGame->siteAt(mGame->heroes[size_t(selected().front())].pos.tile());
+        drawText(mScreen,
+                 x + 6,
+                 y + 41,
+                 site == Site::Lakeside ? "Here: by the lake" : site == Site::Woods ? "Here: in the woods" : "Here: open ground",
+                 site == Site::Lakeside ? BLUE : site == Site::Woods ? GREEN : SOFT);
+        if (button(x + 6, y + 54, w - 12, 24, mCamping ? "Cancel" : "Camp here... (V)", 'v', true, !mCamping))
+            mCamping = !mCamping;
+    }
+
     void Client::jobPanel()
     {
         Game& g = *mGame;
+        if (!g.campMade)
+            return campPanel();
         const int32_t x = 6, y = 168, w = 146, row = 26;
         panel(x, y, w, 14 + row * int32_t(JobId::Count), 215);
         drawText(mScreen, x + 5, y + 4, "Camp jobs", SOFT);
@@ -1047,7 +1116,8 @@ namespace Camp
         for (const auto& e : g.enemies)
             if (e.awake || def(e.type).boss)
                 dot(e.pos, rgb(0xE8382E), def(e.type).boss ? 4 : 2);
-        dot(g.campPos(), rgb(0xFF7A2A), 4);
+        if (g.campMade)
+            dot(g.campPos(), rgb(0xFF7A2A), 4);
         for (const auto& h : g.heroes)
             dot(h.pos, h.down ? RED : CREAM, 2);
     }
@@ -1141,7 +1211,7 @@ namespace Camp
         {
             const BuildDef& d = def(BuildId(i));
             const int32_t w = 74, h = 36, x = WIDTH / 2 - 115 + i * 78, y = HEIGHT - h - 6;
-            const bool afford = g.food >= d.cost;
+            const bool afford = g.food >= d.cost && g.campMade;
             const bool over = hover(x, y, w, h);
             panel(x, y, w, h, 215);
             if (mPlacing == i)
@@ -1154,7 +1224,7 @@ namespace Camp
             mScreen.blit(icon, x + 3, y + 3, false, afford ? 1.0f : 0.35f);
             drawText(mScreen, x + 34, y + 6, std::string(1, keys[i]), GOLD);
             mScreen.blit(mArt.foodIcon, x + 32, y + 17, false, afford ? 1.0f : 0.35f);
-            drawText(mScreen, x + 50, y + 21, std::to_string(d.cost), afford ? CREAM : RED);
+            drawText(mScreen, x + 50, y + 21, std::to_string(d.cost), afford ? CREAM : g.campMade ? RED : SOFT);
             if (over)
             {
                 int32_t tw = std::max(textWidth(d.name), textWidth(d.text)) + 12;
@@ -1199,6 +1269,20 @@ namespace Camp
             text = "Click a tile near the tent. Right click or Esc to stop.";
         else if (mAiming >= 0)
             text = "Click where to use " + std::string(def(g.heroes[size_t(mAiming)].id).ability) + ".";
+        else if (mCamping)
+        {
+            const Misc::Point tile = campTile();
+            const Site site = g.siteAt(tile);
+            text = !g.map->canCamp(tile)     ? "The tent needs open, dry ground."
+                   : !g.canMakeCamp(tile)    ? "Too far away. Walk there first."
+                   : site == Site::Lakeside ? "By the lake: easy digging, more mosquitoes."
+                   : site == Site::Woods    ? "In the woods: roots in the ground, more raccoons, fewer mosquitoes."
+                                            : "Open ground: no surprises.";
+        }
+        else if (!g.campMade && g.phase == Phase::Day)
+            text = g.phaseTime < 40                                ? "It's getting late. Put up the camp!"
+                   : g.time < 8 || g.day > 1 || g.heroes[0].moving ? "Click to walk. Backpacks are heavy, so you are a bit slower."
+                                                                   : "Found a good place? Press \"Camp here\" on the left.";
         else if (g.phase == Phase::Day && g.phaseTime < Game::DUSK_WARNING && distance(g.heroes[0].pos, g.campPos()) > 8)
             text = "It's getting dark. Go back to the tent!";
         else if (g.phase == Phase::Day && g.phaseTime < 40 && !g.tentUp() &&
@@ -1341,7 +1425,7 @@ namespace Camp
                 mTaken = true;
                 click();
                 g.nextDay(i);
-                banner("Day " + std::to_string(g.day), def(g.map->biome).name, GOLD);
+                banner("Day " + std::to_string(g.day), std::string(def(g.map->biome).name) + ". Where do we camp?", GOLD);
                 return;
             }
         }

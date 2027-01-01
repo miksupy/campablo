@@ -82,6 +82,17 @@ namespace Camp
             return;
 
         useAbilities(game);
+        if (!game.campMade && game.phase == Phase::Day)
+        {
+            // Straight to the clearing by the lake
+            const Misc::Point place = game.map->clearings.front();
+            std::vector<int32_t> everyone;
+            for (int32_t i = 0; i < int32_t(game.heroes.size()); i++)
+                everyone.push_back(i);
+            if (!game.makeCamp(place))
+                game.orderMove(everyone, Vec::centreOf(place));
+            return;
+        }
         if (jobs && game.phase == Phase::Day)
             giveJobs(game);
 

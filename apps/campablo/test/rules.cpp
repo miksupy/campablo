@@ -15,6 +15,16 @@ namespace
         {
             enemies.clear();
             map->spots.clear(); // opening a cooler would stop the clock
+            // Skip the walk in
+            for (auto& h : heroes)
+                h.pos = Vec::centreOf(map->clearings.front());
+            EXPECT_TRUE(makeCamp(map->clearings.front()));
+            for (size_t i = 0; i < heroes.size(); i++)
+            {
+                float angle = 0.8f + float(i) * 1.1f;
+                Vec at = fires[0].pos + Vec{std::cos(angle), std::sin(angle)} * 1.6f;
+                heroes[i].pos = heroes[i].anchor = map->walkable(at.tile()) ? at : fires[0].pos;
+            }
             setRain(false, 1000);
             events.clear();
         }
@@ -46,6 +56,8 @@ TEST(Map, everySpotCanBeReachedInEveryBiome)
         Map map(rng, BiomeId(seed % uint32_t(BiomeId::Count)), 1 + int32_t(seed % 5));
         EXPECT_TRUE(map.walkable(map.camp));
         EXPECT_EQ(map.ground(map.krakenPos), Ground::Deep);
+        EXPECT_TRUE(map.canCamp(map.camp)) << seed;
+        EXPECT_TRUE(map.reachable(map.trailhead)) << seed;
         int32_t food = 0;
         for (const auto& s : map.spots)
         {
@@ -300,6 +312,150 @@ TEST(Run, isTheSameForTheSameSeed)
     EXPECT_EQ(a.food, b.food);
     EXPECT_EQ(a.kills, b.kills);
     EXPECT_FLOAT_EQ(a.heroes[0].pos.x, b.heroes[0].pos.x);
+}
+
+namespace
+{
+    /// One enemy that starts next to a trap by the tent and walks across it at night
+    struct Trapped : Quiet
+    {
+        int32_t id = 0;
+        float hp = 0, stun = 0;
+        Trapped(BuildId trap, EnemyId type)
+        {
+            sendAway();
+            finishJob(JobId::Latrine);
+            startNight();
+            food = 99;
+            Misc::Point tile = map->camp + Misc::Point(3, 0);
+            EXPECT_TRUE(build(trap, tile));
+            Enemy& e = spawn(type, Vec::centreOf(tile) + Vec{2.5f, 0});
+            e.awake = true;
+            id = e.id;
+            hp = e.hp;
+            for (int32_t i = 0; i < 60 * 4; i++)
+            {
+                step();
+                if (const Enemy* now = findEnemy(id))
+                    stun = std::max(stun, now->stun);
+            }
+        }
+    };
+}
+
+TEST(Traps, tinCansStunWhateverWalks)
+{
+    for (EnemyId type : {EnemyId::Raccoon, EnemyId::Bear, EnemyId::BearCaptain})
+    {
+        Trapped t(BuildId::TinCans, type);
+        EXPECT_GT(t.stun, 0.9f) << def(type).name;
+        ASSERT_TRUE(t.findEnemy(t.id));
+        EXPECT_LT(t.findEnemy(t.id)->hp, t.hp) << def(type).name;
+    }
+    for (EnemyId type : {EnemyId::Gull, EnemyId::GhostPirate})
+        EXPECT_FLOAT_EQ(Trapped(BuildId::TinCans, type).stun, 0) << def(type).name;
+}
+
+TEST(Traps, tinCansResetAndWorkAgain)
+{
+    Trapped t(BuildId::TinCans, EnemyId::Bear);
+    t.enemies.clear();
+    t.run(7);
+    t.events.clear();
+    t.spawn(EnemyId::Bear, Vec::centreOf(t.structures[0].tile)).awake = true;
+    t.run(1);
+    EXPECT_TRUE(t.saw(EventType::Stun));
+}
+
+TEST(Traps, citronellaKillsMosquitoesAndLightsUpGhosts)
+{
+    Trapped t(BuildId::Citronella, EnemyId::Mosquito);
+    EXPECT_FALSE(t.findEnemy(t.id));
+
+    Trapped g(BuildId::Citronella, EnemyId::GhostPirate);
+    g.fires.clear();
+    EXPECT_TRUE(g.isLit(Vec::centreOf(g.structures[0].tile) + Vec{2, 0}));
+}
+
+TEST(Traps, aFenceIsBrokenEvenWithSomeoneRightBehindIt)
+{
+    Quiet g({HeroId::Cook});
+    g.finishJob(JobId::Latrine);
+    g.startNight();
+    Structure fence;
+    fence.type = BuildId::Fence;
+    fence.hp = fence.maxHp = 90;
+    fence.tile = g.map->camp + Misc::Point(3, 0);
+    g.structures.push_back(fence);
+    // Too far to be hit, too close to walk around
+    const Vec at = Vec::centreOf(fence.tile);
+    Enemy& bear = g.spawn(EnemyId::Bear, at + Vec{0.6f, 0});
+    bear.awake = true;
+    bear.maxHp = bear.hp = 100000;
+    for (int32_t i = 0; i < 60 * 15 && !g.structures.empty(); i++)
+    {
+        g.heroes[0].hp = g.heroes[0].maxHp;
+        g.heroes[0].pos = g.heroes[0].anchor = at - Vec{0.75f, 0};
+        g.step();
+    }
+    EXPECT_TRUE(g.structures.empty());
+}
+
+TEST(Camp, startsInTheBackpacks)
+{
+    Game g(7, PARTY);
+    EXPECT_FALSE(g.campMade);
+    EXPECT_GT(distance(g.heroes[0].pos, Vec::centreOf(g.map->clearings.front())), 10);
+    EXPECT_FALSE(g.canAssign(0, JobId::Tent));
+    EXPECT_FALSE(g.canBuild(BuildId::Fence, g.map->clearings.front() + Misc::Point(3, 0)));
+    EXPECT_FALSE(g.makeCamp(g.map->clearings.front())) << "nobody is there yet";
+
+    float loaded = g.heroSpeed(g.heroes[0]);
+    g.heroes[0].pos = Vec::centreOf(g.map->clearings.front());
+    EXPECT_TRUE(g.makeCamp(g.map->clearings.front()));
+    EXPECT_GT(g.heroSpeed(g.heroes[0]), loaded);
+    EXPECT_TRUE(g.canAssign(0, JobId::Tent));
+    EXPECT_FALSE(g.canMakeCamp(g.map->clearings.front() + Misc::Point(1, 0))) << "only once a day";
+}
+
+TEST(Camp, goesWhereThePlayerWantsIfThereIsRoom)
+{
+    for (uint32_t seed = 1; seed <= 20; seed++)
+    {
+        Game g(seed, PARTY);
+        int32_t places = 0;
+        for (int32_t y = 0; y < Map::SIZE; y++)
+            for (int32_t x = 0; x < Map::SIZE; x++)
+                places += g.map->canCamp(Misc::Point(x, y));
+        EXPECT_GT(places, 40) << seed;
+        for (const auto& s : g.map->spots)
+            EXPECT_FALSE(g.map->canCamp(s.pos.tile()));
+    }
+}
+
+TEST(Camp, isMadeOnTheSpotWhenNightFalls)
+{
+    Game g(7, PARTY);
+    g.enemies.clear();
+    Vec where = g.heroes[0].pos;
+    g.skipToNight();
+    g.step();
+    EXPECT_EQ(g.phase, Phase::Night);
+    EXPECT_TRUE(g.campMade);
+    EXPECT_FALSE(g.tentUp());
+    EXPECT_LT(distance(g.campPos(), where), 12);
+    EXPECT_EQ(g.map->ground(g.map->krakenPos), Ground::Deep);
+}
+
+TEST(Camp, thePlaceMatters)
+{
+    auto digging = [](Site site) {
+        Quiet g({HeroId::Cook});
+        g.site = site;
+        return g.jobRate(g.heroes[0], JobId::Latrine);
+    };
+    EXPECT_GT(digging(Site::Lakeside), digging(Site::Open));
+    EXPECT_LT(digging(Site::Woods), digging(Site::Open));
 }
 
 TEST(Jobs, takeTimeAndGoFasterTogether)

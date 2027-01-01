@@ -26,6 +26,41 @@ namespace Camp
         return here == Prop::None || here == Prop::Reeds || here == Prop::Flowers;
     }
 
+    bool Map::canCamp(Misc::Point p) const
+    {
+        for (int32_t y = -1; y <= 1; y++)
+            for (int32_t x = -1; x <= 1; x++)
+            {
+                Misc::Point q(p.x + x, p.y + y);
+                if (!reachable(q) || ground(q) == Ground::Shallow)
+                    return false;
+            }
+        return std::none_of(spots.begin(), spots.end(), [&](const Spot& s) { return distance(s.pos, Vec::centreOf(p)) < 2.5f; });
+    }
+
+    void Map::pitchAt(Misc::Point p)
+    {
+        camp = p;
+        for (int32_t y = -1; y <= 1; y++)
+            for (int32_t x = -1; x <= 1; x++)
+                mProps.get(p.x + x, p.y + y) = Prop::None;
+
+        float nearest = 1e9f;
+        for (int32_t y = 2; y < SIZE - 2; y++)
+            for (int32_t x = 2; x < SIZE - 2; x++)
+            {
+                bool deep = true;
+                for (Misc::Point d : {Misc::Point(0, 0), Misc::Point(2, 0), Misc::Point(-2, 0), Misc::Point(0, 2), Misc::Point(0, -2)})
+                    deep = deep && ground(Misc::Point(x, y) + d) == Ground::Deep;
+                float away = distance(Vec::centreOf(Misc::Point(x, y)), Vec::centreOf(p));
+                if (deep && away < nearest)
+                {
+                    nearest = away;
+                    krakenPos = Misc::Point(x, y);
+                }
+            }
+    }
+
     void Map::carve(Misc::Point from, Misc::Point to, Random::Rng& rng)
     {
         Misc::Point p = from;
@@ -89,6 +124,8 @@ namespace Camp
         const int32_t krakenDepth = int32_t(shore(campAlong)) - 5;
         krakenPos = alongX ? Misc::Point(campAlong, krakenDepth) : Misc::Point(krakenDepth, campAlong);
 
+        trailhead = alongX ? Misc::Point(campAlong, SIZE - 4) : Misc::Point(SIZE - 4, campAlong);
+
         clearings.push_back(camp);
         for (int32_t tries = 0; tries < 400 && clearings.size() < 9; tries++)
         {
@@ -144,6 +181,16 @@ namespace Camp
         FALevelGen::minimumSpanningTree(graph, parent);
         for (size_t i = 1; i < clearings.size(); i++)
             carve(clearings[i], clearings[size_t(std::max(0, parent[i]))], rng);
+
+        // The way in from the car park
+        for (int32_t y = -1; y <= 1; y++)
+            for (int32_t x = -1; x <= 1; x++)
+                mProps.get(trailhead.x + x, trailhead.y + y) = Prop::None;
+        size_t closest = 0;
+        for (size_t i = 1; i < clearings.size(); i++)
+            if (distance(Vec::centreOf(clearings[i]), Vec::centreOf(trailhead)) < distance(Vec::centreOf(clearings[closest]), Vec::centreOf(trailhead)))
+                closest = i;
+        carve(trailhead, clearings[closest], rng);
 
         // Nothing may grow in the tent
         for (int32_t y = -1; y <= 1; y++)

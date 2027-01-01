@@ -32,7 +32,9 @@ namespace Camp
         Art();
 
         Sprite heroes[size_t(HeroId::Count)][2][HeroFrames]; ///< facing the viewer, facing away
+        Sprite loaded[size_t(HeroId::Count)][2][HeroFrames]; ///< the same with everything on their backs
         Sprite fallen[size_t(HeroId::Count)];
+        Sprite packs; ///< put down next to the tent
         Bitmap portraits[size_t(HeroId::Count)];
         Bitmap faces[size_t(HeroId::Count)]; ///< the portraits at half size
         std::vector<Sprite> enemies[size_t(EnemyId::Count)]; ///< walking frames, then one attack frame
