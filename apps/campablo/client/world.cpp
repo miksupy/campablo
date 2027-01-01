@@ -23,7 +23,8 @@ namespace Camp
                 PickupThing,
                 TentThing,
                 LatrineThing,
-                PotThing
+                PotThing,
+                PacksThing
             } kind;
             float depth;
             size_t index;
@@ -97,6 +98,23 @@ namespace Camp
                 mScreen.rect(p.first - half, p.second + y, half * 2, 1, c);
             }
         };
+        if (mCamping)
+        {
+            // Only around the party, the rest is out of reach anyway
+            Misc::Point around = g.heroes[0].pos.tile();
+            for (int32_t y = -12; y <= 12; y++)
+                for (int32_t x = -12; x <= 12; x++)
+                {
+                    Misc::Point t = around + Misc::Point(x, y);
+                    if (g.canMakeCamp(t))
+                        diamond(t, rgb(0xFFF1A0, (x + y) & 1 ? 70 : 95));
+                }
+            Misc::Point t = campTile();
+            const bool ok = g.canMakeCamp(t);
+            for (int32_t y = -1; y <= 1; y++)
+                for (int32_t x = -1; x <= 1; x++)
+                    diamond(t + Misc::Point(x, y), ok ? rgb(0x8CE07A, 130) : rgb(0xFF5A4A, 90));
+        }
         if (mPlacing >= 0)
         {
             for (int32_t y = -8; y <= 8; y++)
@@ -182,8 +200,12 @@ namespace Camp
                 add(Thing::SpotThing, i, map.spots[i].pos, -0.1f);
         for (size_t i = 0; i < g.pickups.size(); i++)
             add(Thing::PickupThing, i, g.pickups[i].pos);
-        add(Thing::TentThing, 0, g.campPos(), g.tentUp() ? 0.4f : -0.6f);
-        add(Thing::LatrineThing, 0, g.job(JobId::Latrine).pos, g.job(JobId::Latrine).done ? 0.0f : -0.5f);
+        if (g.campMade)
+        {
+            add(Thing::TentThing, 0, g.campPos(), g.tentUp() ? 0.4f : -0.6f);
+            add(Thing::PacksThing, 0, g.campPos() + Vec{1.9f, -0.9f});
+            add(Thing::LatrineThing, 0, g.job(JobId::Latrine).pos, g.job(JobId::Latrine).done ? 0.0f : -0.5f);
+        }
         const bool cooking = g.job(JobId::Dinner).done || g.job(JobId::Dinner).progress > 0;
         if (cooking && !g.fires.empty() && !(g.phase == Phase::Night && g.job(JobId::Dinner).done))
             add(Thing::PotThing, 0, g.fires.front().pos, 0.3f);
@@ -276,6 +298,12 @@ namespace Camp
                     mScreen.blit(s.image, x, y, false, j.done && covers(s, x, y, t.depth) ? 0.55f : 1.0f);
                     if (!j.done && j.progress > 0)
                         bar(p.first, y - 5, 36, j.progress, rgb(0xFFD166));
+                    break;
+                }
+                case Thing::PacksThing: {
+                    auto p = toScreen(g.campPos() + Vec{1.9f, -0.9f});
+                    shadow(p.first, p.second, 20);
+                    mScreen.blit(mArt.packs.image, p.first - mArt.packs.footX, p.second - mArt.packs.footY);
                     break;
                 }
                 case Thing::PotThing: {
@@ -414,7 +442,7 @@ namespace Camp
                     const bool swing = h.working && std::fmod(mClock * 1.8f + float(t.index) * 0.37f, 1.0f) < 0.45f;
                     int32_t frame = h.attackAnim > 0 || swing ? int32_t(Art::Attack) : h.moving ? int32_t(h.walked * 3.2f) % 4 : int32_t(Art::Idle);
                     const bool back = h.facing.x + h.facing.y < -0.35f, flip = h.facing.x - h.facing.y < 0;
-                    const Sprite& s = mArt.heroes[size_t(h.id)][back][frame];
+                    const Sprite& s = (g.campMade ? mArt.heroes : mArt.loaded)[size_t(h.id)][back][frame];
                     int32_t x = flip ? p.first - (s.image.w - 1 - s.footX) : p.first - s.footX;
                     int32_t breathe = !h.moving && std::sin(mClock * 2.4f + float(t.index)) > 0.3f ? 1 : 0;
                     int32_t sink = map.ground(h.pos.tile()) == Ground::Shallow ? 5 : 0;
@@ -630,7 +658,8 @@ namespace Camp
                     addLight(float(p.first), float(p.second) - 10, Game::CITRONELLA_RADIUS * 28, 0.34f * dark, 0.42f * dark, 0.18f * dark);
             }
             auto tent = toScreen(g.campPos());
-            addLight(float(tent.first), float(tent.second), 120, 0.4f * dark, 0.26f * dark, 0.12f * dark);
+            if (g.campMade)
+                addLight(float(tent.first), float(tent.second), 120, 0.4f * dark, 0.26f * dark, 0.12f * dark);
             for (const auto& s : g.shots)
             {
                 auto p = toScreen(s.pos);
@@ -739,6 +768,8 @@ namespace Camp
 
         // The way back when the tent is out of sight
         auto tent = toScreen(g.campPos());
+        if (!g.campMade)
+            return;
         if (tent.first < 160 || tent.first > WIDTH - 20 || tent.second < 10 || tent.second > HEIGHT - 50)
         {
             float dx = float(tent.first - WIDTH / 2), dy = float(tent.second - HEIGHT / 2);

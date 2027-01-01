@@ -68,10 +68,11 @@ namespace Camp
         mWaves.clear();
         bearings = 0;
 
-        Vec camp = campPos();
-        Fire fire;
-        fire.pos = nearestWalkable(camp + Vec{2.2f, 2.2f});
-        fires.push_back(fire);
+        campMade = false;
+        site = Site::Open;
+        jobs = {};
+        fencePlan.clear();
+        wellFed = false;
         for (const auto& s : map->spots)
         {
             if (s.type == SpotType::OldFire)
@@ -88,7 +89,7 @@ namespace Camp
         {
             float angle = 0.8f + float(i) * 1.1f;
             Hero& h = heroes[i];
-            h.pos = h.anchor = nearestWalkable(fire.pos + Vec{std::cos(angle), std::sin(angle)} * 1.6f);
+            h.pos = h.anchor = nearestWalkable(Vec::centreOf(map->trailhead) + Vec{std::cos(angle), std::sin(angle)} * 0.9f);
             h.order = Order::None;
             h.path.clear();
             h.manual = {};
@@ -98,7 +99,6 @@ namespace Camp
             h.working = false;
             h.bushTime = 0;
         }
-        planJobs();
 
         raining = false;
         // The first day always shows what rain does
@@ -112,7 +112,7 @@ namespace Camp
         for (size_t i = 1; i < map->clearings.size(); i++)
         {
             Vec centre = Vec::centreOf(map->clearings[i]);
-            if (distance(centre, campPos()) < 10 && day == 1)
+            if (distance(centre, Vec::centreOf(map->trailhead)) < (day == 1 ? 10.0f : 6.0f))
                 continue;
 
             auto group = [&](EnemyId type, int32_t count) {
@@ -145,8 +145,75 @@ namespace Camp
             phaseTime = std::min(phaseTime, 0.01f);
     }
 
+    // ---------------------------------------------------------------- choosing where to camp
+
+    Site Game::siteAt(Misc::Point tile) const
+    {
+        constexpr int32_t look = 6;
+        int32_t water = 0, trees = 0;
+        for (int32_t y = -look; y <= look; y++)
+            for (int32_t x = -look; x <= look; x++)
+            {
+                Misc::Point p = tile + Misc::Point(x, y);
+                Ground g = map->ground(p);
+                if (map->inside(p) && (g == Ground::Shallow || g == Ground::Deep))
+                    water++;
+                else if (!map->walkable(p))
+                    trees++;
+            }
+        return water > 12 ? Site::Lakeside : trees > 30 ? Site::Woods : Site::Open;
+    }
+
+    bool Game::canMakeCamp(Misc::Point tile) const
+    {
+        if (isPaused() || campMade || !map->canCamp(tile))
+            return false;
+        return std::any_of(heroes.begin(), heroes.end(), [&](const Hero& h) { return !h.down && distance(h.pos, Vec::centreOf(tile)) < CAMP_REACH; });
+    }
+
+    bool Game::makeCamp(Misc::Point tile)
+    {
+        if (!canMakeCamp(tile))
+            return false;
+        settle(tile, false);
+        return true;
+    }
+
+    void Game::settle(Misc::Point tile, bool forced)
+    {
+        campMade = true;
+        site = siteAt(tile);
+        map->pitchAt(tile);
+        Fire fire;
+        fire.pos = nearestWalkable(campPos() + Vec{2.2f, 2.2f});
+        fires.insert(fires.begin(), fire);
+        planJobs();
+        emit(EventType::CampMade, campPos(), forced ? 1.0f : 0.0f);
+    }
+
     void Game::startNight()
     {
+        if (!campMade)
+        {
+            // Too late to be picky. Everything lands where the first friend stands.
+            Misc::Point best = map->clearings.front();
+            const Hero* first = nullptr;
+            for (const auto& h : heroes)
+                if (!first && !h.down)
+                    first = &h;
+            float nearest = 1e9f;
+            for (int32_t y = 0; y < Map::SIZE && first; y++)
+                for (int32_t x = 0; x < Map::SIZE; x++)
+                {
+                    float d = distance(Vec::centreOf(Misc::Point(x, y)), first->pos);
+                    if (d < nearest && map->canCamp(Misc::Point(x, y)))
+                    {
+                        nearest = d;
+                        best = Misc::Point(x, y);
+                    }
+                }
+            settle(best, true);
+        }
         phase = Phase::Night;
         phaseTime = phaseTotal = isBossNight() ? 90.0f : 55.0f + float(day) * 3;
 
@@ -178,7 +245,13 @@ namespace Camp
     void Game::planNight()
     {
         mWaves.clear();
-        auto wave = [&](float at, EnemyId type, int32_t count) { mWaves.push_back({at, type, count}); };
+        auto wave = [&](float at, EnemyId type, int32_t count) {
+            if (type == EnemyId::Mosquito)
+                count = site == Site::Lakeside ? count + 2 : site == Site::Woods ? count - 2 : count;
+            if (type == EnemyId::Raccoon && site == Site::Woods)
+                count++;
+            mWaves.push_back({at, type, count});
+        };
         switch (day)
         {
             case 1:
@@ -405,6 +478,8 @@ namespace Camp
         float speed = def(hero.id).speed * (1 - slow) * (1 + 0.15f * float(stacks(BoonId::TrailMix)));
         if (hungry)
             speed *= 0.9f;
+        if (!campMade)
+            speed *= BACKPACK_SPEED;
         if (bearings > 0)
             speed *= 1.5f;
         return speed;
@@ -643,7 +718,7 @@ namespace Camp
     bool Game::canBuild(BuildId what, Misc::Point tile) const
     {
         Vec pos = Vec::centreOf(tile);
-        if (isPaused() || food < def(what).cost || !map->reachable(tile))
+        if (isPaused() || !campMade || food < def(what).cost || !map->reachable(tile))
             return false;
         float toCamp = distance(pos, campPos());
         if (toCamp > BUILD_RADIUS || toCamp < 1.6f)

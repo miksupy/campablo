@@ -18,6 +18,14 @@ namespace Camp
         Lost
     };
 
+    /// What kind of place the camp is in
+    enum class Site
+    {
+        Open,
+        Lakeside, ///< soft ground, more mosquitoes
+        Woods     ///< roots in the ground, fewer mosquitoes, more raccoons
+    };
+
     enum class Order
     {
         None,
@@ -167,6 +175,7 @@ namespace Camp
         BuildBroken,
         JobDone, ///< id is the job
         CaughtShort,
+        CampMade, ///< value is 1 if night fell before anyone chose
         TentHit,
         Slam,
         Roar,
@@ -199,6 +208,8 @@ namespace Camp
         static constexpr float BUILD_RADIUS = 8.0f;
         static constexpr float DUSK_WARNING = 20.0f;
         static constexpr float DAY_LENGTH = 200.0f;
+        static constexpr float CAMP_REACH = 6.0f;      ///< how far from a friend the camp can go
+        static constexpr float BACKPACK_SPEED = 0.85f; ///< walking with everything on your back
 
         Game(uint32_t seed, const std::vector<HeroId>& party);
 
@@ -213,6 +224,9 @@ namespace Camp
         bool canBuild(BuildId what, Misc::Point tile) const;
         bool build(BuildId what, Misc::Point tile);
         void skipToNight();
+        /// The day starts on the trail, with everything still in the backpacks
+        bool canMakeCamp(Misc::Point tile) const;
+        bool makeCamp(Misc::Point tile);
         /// Give a friend a job. JobId::Count takes them off it. Any other order does too.
         void assign(int32_t hero, JobId job);
         bool canAssign(int32_t hero, JobId job) const;
@@ -247,6 +261,7 @@ namespace Camp
         const Enemy* findEnemy(int32_t id) const;
         const Enemy* boss() const;
         float dayLeft() const { return phase == Phase::Day ? phaseTime : 0; }
+        Site siteAt(Misc::Point tile) const;
         Vec campPos() const { return Vec::centreOf(map->camp); }
         int32_t nightsSurvived() const { return phase == Phase::Won ? DAYS : phase == Phase::Dawn ? day : day - 1; }
 
@@ -266,6 +281,8 @@ namespace Camp
         double time = 0;
         int32_t food = 8;
         bool hungry = false;
+        bool campMade = false;
+        Site site = Site::Open;
         bool wellFed = false; ///< had a hot dinner tonight
         bool raining = false;
         float weatherTimer = 0;
@@ -298,6 +315,7 @@ namespace Camp
         };
 
         void startDay(BiomeId biome);
+        void settle(Misc::Point tile, bool forced);
         void populateDay();
         void planNight();
         void endNight();

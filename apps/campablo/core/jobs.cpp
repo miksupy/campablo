@@ -13,10 +13,6 @@ namespace Camp
 
     void Game::planJobs()
     {
-        jobs = {};
-        fencePlan.clear();
-        wellFed = false;
-
         const Vec camp = campPos();
         jobs[size_t(JobId::Tent)].pos = camp;
         jobs[size_t(JobId::Dinner)].pos = fires.front().pos;
@@ -88,12 +84,14 @@ namespace Camp
             return 0;
         if (id == JobId::Latrine)
             rate *= (raining ? 1.5f : 1.0f) / def(map->biome).digging;
+        if (id == JobId::Latrine && site != Site::Open)
+            rate *= site == Site::Lakeside ? 1.4f : 0.75f;
         return rate;
     }
 
     bool Game::canAssign(int32_t index, JobId id) const
     {
-        return !isPaused() && id != JobId::Count && !heroes[size_t(index)].down && !job(id).done && !(id == JobId::Dinner && hungry);
+        return !isPaused() && campMade && id != JobId::Count && !heroes[size_t(index)].down && !job(id).done && !(id == JobId::Dinner && hungry);
     }
 
     // ---------------------------------------------------------------- orders
@@ -138,6 +136,8 @@ namespace Camp
 
     void Game::updateJobs()
     {
+        if (!campMade)
+            return;
         for (int32_t i = 0; i < int32_t(JobId::Count); i++)
         {
             const JobId id = JobId(i);
@@ -229,6 +229,8 @@ namespace Camp
 
     void Game::damageTent(float amount)
     {
+        if (!campMade)
+            return;
         // Canvas on the ground tears easily
         amount *= tentUp() ? 1.0f : 2.0f;
         tentHp -= amount;

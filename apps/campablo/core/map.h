@@ -87,8 +87,14 @@ namespace Camp
         /// Can something on foot get here from the camp?
         bool reachable(Misc::Point p) const { return inside(p) && mReachable[size_t(p.x + p.y * SIZE)]; }
 
+        /// Room for a tent and nothing in the way?
+        bool canCamp(Misc::Point p) const;
+        /// Puts the tent at p. The kraken picks the closest deep water.
+        void pitchAt(Misc::Point p);
+
         BiomeId biome;
-        Misc::Point camp;      ///< the tent stands here
+        Misc::Point camp;      ///< the tent stands here. Starts out as a clearing by the lake that always has room.
+        Misc::Point trailhead; ///< where the friends arrive, on the side away from the lake
         Misc::Point krakenPos; ///< deep water, close to the camp
         std::vector<Spot> spots;
         std::vector<Misc::Point> clearings;
